@@ -19,6 +19,7 @@ impl Parser {
         &mut self,
         attuned_to: Option<Token>,
         visibility: Option<Visibility>,
+        is_long: bool,
     ) -> ParseResult<Decl> {
         self.consume(TokenType::Identifier, "Expected a variable name!");
         let name = self.previous.clone();
@@ -67,6 +68,7 @@ impl Parser {
             return_weave: weave_name,
             visibility,
             attuned_to,
+            is_long,
         })
     }
 
@@ -174,15 +176,19 @@ impl Parser {
                 None
             };
 
-            if visisibility.is_none() && !self.check(TokenType::Spell) {
+            if visisibility.is_none()
+                && !self.check(TokenType::Spell)
+                && !self.check(TokenType::Long)
+            {
                 // user type some thing else other than access modifiers, which is not allowed in attunement block!
                 self.throw_error("Only spell declarations are allowed in an attunement block!");
                 break;
             }
 
+            let is_long = self.match_token(TokenType::Long);
             if self.match_token(TokenType::Spell) {
                 spells.push(Box::new(Stmt::Declaration(Box::new(
-                    self.spell_declaration(Some(sign.clone()), visisibility)?,
+                    self.spell_declaration(Some(sign.clone()), visisibility, is_long)?,
                 ))));
             } else {
                 // println!("Hit else in attune! Current token: {:?}", self.current.token_type);

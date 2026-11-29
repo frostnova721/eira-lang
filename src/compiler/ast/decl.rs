@@ -27,6 +27,7 @@ pub enum Decl {
         return_weave: Option<ParsedWeave>,
         visibility: Option<Visibility>,
         attuned_to: Option<Token>,
+        is_long: bool,
     },
 
     Sign {

@@ -1,0 +1,15 @@
+// Long spells run as their own task. Casting one releases a Promise right away,
+// and 'bide' waits for it without blocking the other tasks.
+long spell nap(name: Text, ms: Num):: Text {
+    chant "@(name) falls asleep";
+    bide slumber(ms);
+    chant "@(name) wakes up";
+    release name;
+}
+
+bind a = nap("a", 200);
+bind b = nap("b", 100);
+chant "both naps started";
+
+chant bide a;
+chant bide b;

@@ -8,6 +8,7 @@ pub fn parse_num_info() -> SpellInfo {
         reagents: vec![WovenReagent { weave: Weave::Text }],
         release_weave: Weave::Num,
         upvalues: vec![],
+        is_long: false,
     }
 }
 
@@ -40,6 +41,7 @@ pub fn floor_info() -> SpellInfo {
         }],
         release_weave: Weave::Num,
         upvalues: vec![],
+        is_long: false,
     }
 }
 
@@ -59,6 +61,7 @@ pub fn ceil_info() -> SpellInfo {
         }],
         release_weave: Weave::Num,
         upvalues: vec![],
+        is_long: false,
     }
 }
 

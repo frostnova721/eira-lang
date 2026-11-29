@@ -25,6 +25,7 @@ impl WeaveAnalyzer<'_> {
         return_weave: Option<ParsedWeave>,
         attuned_to: Option<Token>,
         body: Box<Stmt>,
+        is_long: bool,
     ) -> WeaveResult<WovenDecl> {
         // allow spell shadowing from outer scopes
         let existing = self.symbol_table.resolve_in_current_scope(&name.lexeme);
@@ -74,6 +75,7 @@ impl WeaveAnalyzer<'_> {
                     reagents: w_reagents.clone(),
                     release_weave: ret_weave.clone(),
                     upvalues: vec![],
+                    is_long,
                 },
                 slot,
                 None,
@@ -184,6 +186,7 @@ impl WeaveAnalyzer<'_> {
             reagents: w_reagents.clone(),
             release_weave: ret_weave.clone(),
             upvalues: vec![],
+            is_long,
         }));
 
         self.symbol_table.modify_symbol(stub_symbol);
@@ -195,10 +198,13 @@ impl WeaveAnalyzer<'_> {
 
         self.current_realm = Realm::Spell;
         self.spell_stack.push(spell_name.clone());
+        let prev_in_long_spell = self.in_long_spell;
+        self.in_long_spell = is_long;
 
         // analyze the body of the spell
         let woven_body = self.analyze_statement(*body)?;
 
+        self.in_long_spell = prev_in_long_spell;
         self.spell_stack.pop();
 
         // Reset spell slot counter when exiting spell
@@ -263,6 +269,7 @@ impl WeaveAnalyzer<'_> {
                     reagents: w_reagents.clone(),
                     release_weave: ret_weave,
                     upvalues: captured_vals,
+                    is_long,
                 },
                 slot,
                 None,

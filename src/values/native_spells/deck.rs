@@ -20,6 +20,7 @@ pub const DECK_METHODS: &[NativeMethodDef] = &[
                 ],
                 release_weave: Weave::Empty,
                 upvalues: vec![],
+                is_long: false,
             })
         },
         handler: |vm, arg_start_idx, _argc| {
@@ -48,6 +49,7 @@ pub const DECK_METHODS: &[NativeMethodDef] = &[
                 reagents: vec![WovenReagent::new(weave.clone())],
                 release_weave: Weave::Num,
                 upvalues: vec![],
+                is_long: false,
             })
         },
         handler: |vm, arg_start_idx, _argc| {
@@ -66,6 +68,7 @@ pub const DECK_METHODS: &[NativeMethodDef] = &[
                 reagents: vec![WovenReagent::new(weave.clone())],
                 release_weave: Weave::Num,
                 upvalues: vec![],
+                is_long: false,
             })
         },
         handler: |vm, arg_start_idx, _argc| {
@@ -88,6 +91,7 @@ pub const DECK_METHODS: &[NativeMethodDef] = &[
                 reagents: vec![WovenReagent::new(weave.clone())],
                 release_weave: Weave::Maybe(inner),
                 upvalues: vec![],
+                is_long: false,
             })
         },
         handler: |vm, arg_start_idx, _argc| {
@@ -106,6 +110,7 @@ pub const DECK_METHODS: &[NativeMethodDef] = &[
                 reagents: vec![WovenReagent::new(weave.clone())],
                 release_weave: Weave::Empty,
                 upvalues: vec![],
+                is_long: false,
             })
         },
         handler: |vm, arg_start_idx, _argc| {
@@ -125,6 +130,7 @@ pub const DECK_METHODS: &[NativeMethodDef] = &[
                 reagents: vec![WovenReagent::new(weave.clone())],
                 release_weave: Weave::Truth,
                 upvalues: vec![],
+                is_long: false,
             })
         },
         handler: |vm, arg_start_idx, _argc| {
@@ -147,6 +153,7 @@ pub const DECK_METHODS: &[NativeMethodDef] = &[
                 reagents: vec![WovenReagent::new(weave.clone())],
                 release_weave: Weave::Maybe(inner),
                 upvalues: vec![],
+                is_long: false,
             })
         },
         handler: |vm, arg_start_idx, _argc| {
@@ -169,6 +176,7 @@ pub const DECK_METHODS: &[NativeMethodDef] = &[
                 reagents: vec![WovenReagent::new(weave.clone())],
                 release_weave: Weave::Maybe(inner),
                 upvalues: vec![],
+                is_long: false,
             })
         },
         handler: |vm, arg_start_idx, _argc| {
@@ -187,6 +195,7 @@ pub const DECK_METHODS: &[NativeMethodDef] = &[
                 reagents: vec![WovenReagent::new(weave.clone())],
                 release_weave: Weave::Empty,
                 upvalues: vec![],
+                is_long: false,
             })
         },
         handler: |vm, arg_start_idx, _argc| {

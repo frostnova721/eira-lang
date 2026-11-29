@@ -15,6 +15,7 @@ pub const TEXT_METHODS: &[NativeMethodDef] = &[
                 reagents: vec![WovenReagent::new(weave.clone())],
                 release_weave: Weave::Num,
                 upvalues: vec![],
+                is_long: false,
             })
         },
         handler: |vm, arg_start_idx, _argc| {
@@ -33,6 +34,7 @@ pub const TEXT_METHODS: &[NativeMethodDef] = &[
                 reagents: vec![WovenReagent::new(weave.clone())],
                 release_weave: Weave::Truth,
                 upvalues: vec![],
+                is_long: false,
             })
         },
         handler: |vm, arg_start_idx, _argc| {
@@ -54,6 +56,7 @@ pub const TEXT_METHODS: &[NativeMethodDef] = &[
                 ],
                 release_weave: Weave::Text,
                 upvalues: vec![],
+                is_long: false,
             })
         },
         handler: |vm, arg_start_idx, _argc| {
@@ -91,6 +94,7 @@ pub const TEXT_METHODS: &[NativeMethodDef] = &[
                 ],
                 release_weave: Weave::Text,
                 upvalues: vec![],
+                is_long: false,
             })
         },
         handler: |vm, arg_start_idx, _argc| {
@@ -116,6 +120,7 @@ pub const TEXT_METHODS: &[NativeMethodDef] = &[
                 reagents: vec![WovenReagent::new(weave.clone())],
                 release_weave: Weave::Text,
                 upvalues: vec![],
+                is_long: false,
             })
         },
         handler: |vm, arg_start_idx, _argc| {
@@ -134,6 +139,7 @@ pub const TEXT_METHODS: &[NativeMethodDef] = &[
                 reagents: vec![WovenReagent::new(weave.clone())],
                 release_weave: Weave::Text,
                 upvalues: vec![],
+                is_long: false,
             })
         },
         handler: |vm, arg_start_idx, _argc| {
@@ -152,6 +158,7 @@ pub const TEXT_METHODS: &[NativeMethodDef] = &[
                 reagents: vec![WovenReagent::new(weave.clone())],
                 release_weave: Weave::Text,
                 upvalues: vec![],
+                is_long: false,
             })
         },
         handler: |vm, arg_start_idx, _argc| {
@@ -173,6 +180,7 @@ pub const TEXT_METHODS: &[NativeMethodDef] = &[
                 ],
                 release_weave: Weave::Truth,
                 upvalues: vec![],
+                is_long: false,
             })
         },
         handler: |vm, arg_start_idx, _argc| {
@@ -198,6 +206,7 @@ pub const TEXT_METHODS: &[NativeMethodDef] = &[
                 reagents: vec![WovenReagent::new(weave.clone())],
                 release_weave: Weave::Text,
                 upvalues: vec![],
+                is_long: false,
             })
         },
         handler: |_vm, _arg_start_idx, _argc| {

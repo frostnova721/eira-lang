@@ -221,4 +221,7 @@ define_instructions! {
     NewVault(43, 6) { dest: u8, limit: u16, hint: u16 },
     VaultSet(44, 4) { vault: u8, key: u8, value: u8 },
     VaultGet(45, 4) { dest: u8, vault: u8, key: u8 },
+
+    // Waits for the promise in [promise] and stores its value in [dest]
+    Bide(46, 3) { dest: u8, promise: u8 },
 }

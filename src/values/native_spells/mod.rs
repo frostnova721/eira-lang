@@ -67,6 +67,11 @@ pub static STANDALONE_SPELLS: &[StandaloneSpellDef] = &[
         spell_info: math::ceil_info,
         handler: math::ceil_handler,
     },
+    StandaloneSpellDef {
+        name: "slumber",
+        spell_info: time::slumber_info,
+        handler: time::slumber_handler,
+    },
 ];
 
 pub fn find_standalone_spell(name: &str) -> Option<&'static StandaloneSpellDef> {

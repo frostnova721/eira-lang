@@ -1,3 +1,4 @@
+pub mod bide_expr;
 pub mod binary_expr;
 pub mod cast_expr;
 pub mod draw_expr;

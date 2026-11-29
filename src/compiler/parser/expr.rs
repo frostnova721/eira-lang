@@ -136,6 +136,15 @@ impl Parser {
         }
     }
 
+    pub(super) fn bide(&mut self, _can_assign: bool) -> ParseResult<Expr> {
+        let token = self.previous.clone();
+        let promise = self.parse_precedence(Precedence::Unary)?;
+        Ok(Expr::Bide {
+            promise: Box::new(promise),
+            token,
+        })
+    }
+
     pub(super) fn binary(&mut self, lhs: Expr, _can_assign: bool) -> ParseResult<Expr> {
         let op = self.previous.clone();
         let rule = self.get_rule(op.token_type);

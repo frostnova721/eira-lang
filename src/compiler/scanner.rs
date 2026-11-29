@@ -505,6 +505,7 @@ fn identifier_type(ident: &str) -> TokenType {
     match ident {
         "_" => TokenType::Underscore,
         "attune" => TokenType::Attune,
+        "bide" => TokenType::Bide,
         "bind" => TokenType::Bind,
         "cast" => TokenType::Cast,
         "chant" => TokenType::Chant,
@@ -514,6 +515,7 @@ fn identifier_type(ident: &str) -> TokenType {
         "fate" => TokenType::Fate,
         "flow" => TokenType::Flow,
         "forge" => TokenType::Forge,
+        "long" => TokenType::Long,
         "manifests" => TokenType::Manifests,
         "mark" => TokenType::Mark,
         "origin" => TokenType::Origin,

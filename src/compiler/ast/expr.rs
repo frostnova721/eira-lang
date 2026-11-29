@@ -90,6 +90,10 @@ pub enum Expr {
         end: Box<Expr>,
         token: Token,
     },
+    Bide {
+        promise: Box<Expr>,
+        token: Token,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -212,6 +216,11 @@ pub enum WovenExpr {
         token: Token,
         weave: Weave,
     },
+    Bide {
+        promise: Box<WovenExpr>,
+        token: Token,
+        weave: Weave,
+    },
 }
 
 impl WovenExpr {
@@ -238,6 +247,7 @@ impl WovenExpr {
             WovenExpr::BoundSpell { weave, .. } => weave.clone(),
             WovenExpr::SafeCast { weave, .. } => weave.clone(),
             WovenExpr::Range {  weave, .. } => weave.clone(),
+            WovenExpr::Bide { weave, .. } => weave.clone(),
             WovenExpr::Cursed { .. } => Weave::Cursed,
         }
     }
@@ -283,6 +293,7 @@ impl WovenExpr {
             WovenExpr::SafeCast { callee, .. } => callee.clone(),
             WovenExpr::Cursed { .. } => Token::cursed(),
             WovenExpr::Range { token, .. } => token.clone(),
+            WovenExpr::Bide { token, .. } => token.clone(),
         }
     }
 }

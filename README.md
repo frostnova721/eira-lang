@@ -131,6 +131,25 @@ something like `"12abc"` will cause a runtime error and stop the scroll.
 For more examples and the floating-point details, peek into the
 [native spells page](grimoire/src/spells.md#native-spells).
 
+## Spells that take their time (Async)
+
+A `long spell` runs as its own task. Casting it releases a `Promise` right away,
+and `bide` waits for that promise without stopping the other tasks.
+
+```eira
+long spell nap(name: Text, ms: Num):: Text {
+    bide slumber(ms);
+    release name;
+}
+
+bind a = nap("a", 200);
+bind b = nap("b", 100); // both naps run at the same time
+chant bide a;
+chant bide b;
+```
+
+More in the [long spells page](grimoire/src/long-spells.md).
+
 ## Spells we have mastered (Progress)
 
 - Mutable (`mark`) and immutable (`bind`) bindings, with scopes and weave annotations.
@@ -141,6 +160,7 @@ For more examples and the floating-point details, peek into the
 - Signs, field access and mutation, and methods declared with `attune`.
 - Dynamic decks (`Deck<Num>`) and decks with a fixed capacity (`Deck<Num, 5>`).
 - Partial imports through `tether`, including file paths and namespaces.
+- Async `long spell`s, `Promise<W>`, and `bide`, with `slumber` as a native timer.
 - Compilation diagnostics collected through `Augury`.
 
 Still in the spellbook's unwritten pages: classes (`tome`), language-level error

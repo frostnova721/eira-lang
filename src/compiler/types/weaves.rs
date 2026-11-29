@@ -17,6 +17,7 @@ pub enum Weave {
     Sign(String /* name */),
     Deck(Box<Weave>, Option<usize>),
     Maybe(Box<Weave>),
+    Promise(Box<Weave>),
     Module(String),
     Range,
     Empty,
@@ -40,7 +41,7 @@ impl Weave {
     pub fn can_sub_weave(&self) -> bool {
         return matches!(
             self,
-            Weave::Spell { .. } | Weave::Deck(_, _) | Weave::Maybe(_)
+            Weave::Spell { .. } | Weave::Deck(_, _) | Weave::Maybe(_) | Weave::Promise(_)
         )
     }
 
@@ -62,6 +63,7 @@ impl Weave {
             Weave::Sign(_) => Tapestry::new(NO_STRAND),
             Weave::Deck(_, _) => Tapestry::new(INDEXIVE_STRAND | ITERABLE_STRAND),
             Weave::Maybe(_) => Tapestry::new(MAYBE_STRAND | EQUATABLE_STRAND),
+            Weave::Promise(_) => Tapestry::new(NO_STRAND),
             Weave::Module(_) => Tapestry::new(NO_STRAND),
             Weave::Range => Tapestry::new(ITERABLE_STRAND | ORDINAL_STRAND),
             Weave::Cursed => Tapestry::new(u64::MAX),
@@ -86,6 +88,7 @@ impl Weave {
                 return format!("Deck<{}{}>", inner.get_name(), str)
             }
             Weave::Maybe(base) => format!("Maybe<{}>", base.get_name()),
+            Weave::Promise(inner) => format!("Promise<{}>", inner.get_name()),
             Weave::Module(name) => format!("Module<{}>", name),
             Weave::Range => "Range".to_string(),
             Weave::Cursed => "Cursed".to_string(),
@@ -103,6 +106,7 @@ impl Weave {
             Weave::Sign(_) => "Sign".to_string(),
             Weave::Deck(_, _) => "Deck".to_string(),
             Weave::Maybe(_) => "Maybe".to_string(),
+            Weave::Promise(_) => "Promise".to_string(),
             Weave::Module(_) => "Module".to_string(),
             Weave::Range => "Range".to_string(),
             Weave::Cursed => "Cursed".to_string(),
@@ -138,6 +142,16 @@ impl Weaver {
     pub fn weave_deck(base: Weave, inner: Weave, capacity: Option<usize>) -> WeaverResult<Weave> {
         match base {
             Weave::Deck(_, _) => Ok(Weave::Deck(Box::new(inner), capacity)),
+            _ => Err(WeaverError(format!(
+                "The weave '{}' cannot contain any sub weaves!",
+                base.get_name()
+            ))),
+        }
+    }
+
+    pub fn weave_promise(base: Weave, inner: Weave) -> WeaverResult<Weave> {
+        match base {
+            Weave::Promise(_) => Ok(Weave::Promise(Box::new(inner))),
             _ => Err(WeaverError(format!(
                 "The weave '{}' cannot contain any sub weaves!",
                 base.get_name()

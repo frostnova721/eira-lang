@@ -1,4 +1,14 @@
+sign A {
+    name: Text
+}
 
 
-bind a:Num = parseNum(ask("Enter the number :"));
-chant a+69;
+bind x = ~A with { name: "boomer" };
+
+attune A {
+    spell boom() {
+        chant "boomed";
+    }
+}
+
+x.boom();

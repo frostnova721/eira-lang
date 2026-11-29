@@ -593,7 +593,20 @@ impl CodeGen {
                 token,
                 weave,
             } => self.gen_range_instruction(start, end, token, weave),
+            WovenExpr::Bide { promise, .. } => self.gen_bide_instruction(*promise),
         }
+    }
+
+    fn gen_bide_instruction(&mut self, promise: WovenExpr) -> GenResult<u8> {
+        let promise_reg = self.gen_from_expr(promise)?;
+        let dest = self.get_next_register()?;
+
+        self.instructions.push(Instruction::Bide {
+            dest,
+            promise: promise_reg,
+        });
+
+        Ok(dest)
     }
 
     fn gen_cycle_instructions(
@@ -1237,6 +1250,7 @@ impl CodeGen {
             constants: spell_constants,
             bytecode: spell_bytecode,
             lines: spell_lines,
+            is_long: spell_info.is_long,
         };
 
         // Restore the main instructions and register state

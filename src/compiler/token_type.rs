@@ -32,6 +32,8 @@ pub enum TokenType {
     Deck,      // array type
     Vanish,    // sets a Maybe<T> to empty
     Manifests, // returns bool value on the presence of a value in Maybe<T>
+    Long,      // async spell
+    Bide,      // await a promise
 
     // Connector words
     With, // used in casting

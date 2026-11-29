@@ -94,7 +94,7 @@ impl WeaveAnalyzer<'_> {
             let spell_info = method_symbol.kind.borrow().get_spell_info().unwrap();
 
             if let Some(expected) = expected_weave {
-                if !expected.accepts(&spell_info.release_weave) {
+                if !expected.accepts(&spell_info.cast_weave()) {
                     self.error(
                                     &format!(
                                         "The release weave of spell '{}' does not match the expected weave '{}'",
@@ -144,7 +144,7 @@ impl WeaveAnalyzer<'_> {
                 return Ok(WovenExpr::NativeCast {
                     reagents: final_reagents,
                     callee: token.clone(),
-                    weave: spell_info.release_weave.clone(),
+                    weave: spell_info.cast_weave(),
                     native_spell,
                 });
             }
@@ -154,14 +154,14 @@ impl WeaveAnalyzer<'_> {
                     callee: token.clone(),
                     reagents: final_reagents,
                     spell_symbol: method_symbol.clone(),
-                    weave: spell_info.release_weave.clone(),
+                    weave: spell_info.cast_weave(),
                 });
             } else {
                 return Ok(WovenExpr::Cast {
                     callee: token.clone(),
                     reagents: final_reagents,
                     spell_symbol: method_symbol.clone(),
-                    weave: spell_info.release_weave.clone(),
+                    weave: spell_info.cast_weave(),
                 });
             }
             // } else {
@@ -310,7 +310,7 @@ impl WeaveAnalyzer<'_> {
         }
 
         if let Some(expected) = expected_weave {
-            if !expected.accepts(&spell_info.release_weave) {
+            if !expected.accepts(&spell_info.cast_weave()) {
                 self.error(
                     &format!(
                         "The release weave of spell '{}' does not match the expected weave '{}'",
@@ -354,7 +354,7 @@ impl WeaveAnalyzer<'_> {
             callee: token.clone(),
             reagents: final_reagents,
             spell_symbol: spell_symbol,
-            weave: spell_info.release_weave,
+            weave: spell_info.cast_weave(),
         })
     }
 }

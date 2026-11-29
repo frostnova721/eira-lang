@@ -1,4 +1,8 @@
-use std::{cell::RefCell, collections::HashMap, rc::Rc};
+use std::{
+    cell::RefCell,
+    collections::{HashMap, VecDeque},
+    rc::Rc,
+};
 
 use crate::{
     SpellObject,
@@ -6,6 +10,7 @@ use crate::{
     runtime::{
         OpCode,
         error::{RuntimeError, RuntimeLocation, TraceFrame},
+        reactor::Reactor,
     },
     values::{
         Value,
@@ -13,6 +18,7 @@ use crate::{
         iterator::{IteratorObject, IteratorState},
         native_spell::dispatch,
         print_value,
+        promise::{PromiseRef, PromiseState, TaskId, Waiter, new_promise},
         sign::SignObject,
         spell::{ClosureObject, UpValue},
     },
@@ -26,6 +32,8 @@ pub enum InterpretResult {
     RuntimeError(RuntimeError),
     InterpretOk,
     Returned(Value),
+    /// The running task is biding on a pending promise.
+    Suspended,
 }
 
 #[derive(Debug)]
@@ -33,6 +41,17 @@ pub enum ReturnTarget {
     Module,
     Register { base: usize, reg: u8 },
     Host,
+    /// Bottom frame of a long spell's task.
+    Promise(PromiseRef),
+}
+
+/// A task that is not running right now.
+struct Task {
+    id: TaskId,
+    frames: Vec<CallFrame>,
+    stack: Vec<Value>,
+    /// Set when the promise this task was biding on got broken.
+    broken: Option<String>,
 }
 
 #[derive(Debug)]
@@ -110,11 +129,18 @@ fn to_index(value: &Value) -> Result<usize, String> {
 }
 
 pub struct EiraVM {
+    // frames and stack belong to the running task
     frames: Vec<CallFrame>,
     initialized: bool,
 
     globals: HashMap<String, Value>,
     pub stack: Vec<Value>,
+
+    current_task: TaskId,
+    next_task_id: TaskId,
+    ready: VecDeque<Task>,
+    parked: HashMap<TaskId, Task>,
+    pub reactor: Reactor,
 }
 
 impl EiraVM {
@@ -124,6 +150,11 @@ impl EiraVM {
             stack: Vec::with_capacity(256),
             frames: Vec::with_capacity(256), // initally
             initialized: false,
+            current_task: 0,
+            next_task_id: 1,
+            ready: VecDeque::new(),
+            parked: HashMap::new(),
+            reactor: Reactor::new(),
         };
 
         let closure = ClosureObject {
@@ -134,6 +165,7 @@ impl EiraVM {
                 name: None,
                 upvalue_count: 0,
                 lines: compiled_code.lines,
+                is_long: false,
             }),
             upvalues: vec![],
         };
@@ -218,7 +250,8 @@ impl EiraVM {
             upvalue_mappings: vec![],
         });
 
-        let outcome = self.start();
+        let first = self.execute();
+        let outcome = self.run_tasks(first);
 
         // Clean up temporary invocation state, including on runtime errors.
         // This does not undo mutations to globals or shared objects.
@@ -229,13 +262,153 @@ impl EiraVM {
             InterpretResult::Returned(value) => Ok(value),
             InterpretResult::RuntimeError(error) => Err(error),
             InterpretResult::CompileError => Err(RuntimeError::new("Compile error occurred.")),
-            InterpretResult::InterpretOk => Err(RuntimeError::new(
+            InterpretResult::InterpretOk | InterpretResult::Suspended => Err(RuntimeError::new(
                 "Invocation ended without returning to the host.",
             )),
         }
     }
 
+    /// Runs the module and every task it starts until all of them finish.
     pub fn start(&mut self) -> InterpretResult {
+        let first = self.execute();
+        self.run_tasks(first)
+    }
+
+    /// The event loop. Takes the outcome of the running task, then keeps switching
+    /// to ready tasks (waiting on native work when none are) until nothing is left.
+    fn run_tasks(&mut self, first: InterpretResult) -> InterpretResult {
+        let mut outcome = first;
+        let mut host_value = None;
+        loop {
+            match outcome {
+                InterpretResult::Suspended => self.park_current_task(),
+                InterpretResult::InterpretOk => {
+                    self.frames.clear();
+                    self.stack.clear();
+                }
+                InterpretResult::Returned(value) => {
+                    host_value = Some(value);
+                    self.frames.clear();
+                    self.stack.clear();
+                }
+                InterpretResult::RuntimeError(error) => {
+                    self.abandon_tasks();
+                    return InterpretResult::RuntimeError(error);
+                }
+                InterpretResult::CompileError => return InterpretResult::CompileError,
+            }
+
+            while self.ready.is_empty() && self.reactor.has_pending() {
+                let Some((promise, result)) = self.reactor.wait() else {
+                    break;
+                };
+                self.settle_promise(&promise, result);
+            }
+
+            let Some(task) = self.ready.pop_front() else {
+                if self.parked.is_empty() {
+                    return match host_value {
+                        Some(value) => InterpretResult::Returned(value),
+                        None => InterpretResult::InterpretOk,
+                    };
+                }
+                let error = RuntimeError::new(format!(
+                    "{} task(s) are biding on promises that will never be fulfilled.",
+                    self.parked.len()
+                ));
+                self.abandon_tasks();
+                return InterpretResult::RuntimeError(error);
+            };
+
+            self.current_task = task.id;
+            self.frames = task.frames;
+            self.stack = task.stack;
+
+            outcome = match task.broken {
+                Some(msg) => {
+                    InterpretResult::RuntimeError(self.error_here(format!("A promise was broken.\n{}", msg)))
+                }
+                None => self.execute(),
+            };
+        }
+    }
+
+    fn park_current_task(&mut self) {
+        let task = Task {
+            id: self.current_task,
+            frames: std::mem::take(&mut self.frames),
+            stack: std::mem::take(&mut self.stack),
+            broken: None,
+        };
+        self.parked.insert(task.id, task);
+    }
+
+    fn abandon_tasks(&mut self) {
+        self.ready.clear();
+        self.parked.clear();
+        self.reactor.clear();
+    }
+
+    /// Queues a new task that runs `spell` and returns the promise it will fulfil.
+    fn spawn_long_task(&mut self, spell: Rc<ClosureObject>, arg_start: usize) -> PromiseRef {
+        let mut stack = Vec::new();
+        for upvalue in &spell.upvalues {
+            stack.push(upvalue.closed.borrow().clone());
+        }
+        for i in 0..spell.spell.arity as usize {
+            stack.push(self.stack[arg_start + i].clone());
+        }
+
+        let promise = new_promise();
+        let frame = CallFrame {
+            ip: 0,
+            closure: spell,
+            return_target: ReturnTarget::Promise(promise.clone()),
+            reg_base: 0,
+            upvalue_mappings: vec![],
+        };
+
+        let id = self.next_task_id;
+        self.next_task_id += 1;
+        self.ready.push_back(Task {
+            id,
+            frames: vec![frame],
+            stack,
+            broken: None,
+        });
+
+        promise
+    }
+
+    /// Fulfils or breaks a promise and wakes every task biding on it.
+    fn settle_promise(&mut self, promise: &PromiseRef, result: Result<Value, String>) {
+        let settled = match &result {
+            Ok(value) => PromiseState::Fulfilled(value.clone()),
+            Err(msg) => PromiseState::Broken(msg.clone()),
+        };
+        let PromiseState::Pending { waiters } = promise.replace(settled) else {
+            return;
+        };
+
+        for waiter in waiters {
+            let Some(mut task) = self.parked.remove(&waiter.task) else {
+                continue;
+            };
+            match &result {
+                Ok(value) => {
+                    if waiter.dest >= task.stack.len() {
+                        task.stack.resize(waiter.dest + 1, Value::Emptiness);
+                    }
+                    task.stack[waiter.dest] = value.clone();
+                }
+                Err(msg) => task.broken = Some(msg.clone()),
+            }
+            self.ready.push_back(task);
+        }
+    }
+
+    /// Runs the current task until it finishes, fails or suspends.
+    fn execute(&mut self) -> InterpretResult {
         if self.frames.is_empty() {
             return InterpretResult::InterpretOk;
         }
@@ -524,6 +697,10 @@ impl EiraVM {
                         ReturnTarget::Module => {
                             return InterpretResult::InterpretOk;
                         }
+                        ReturnTarget::Promise(promise) => {
+                            self.settle_promise(&promise, Ok(ret_val));
+                            return InterpretResult::InterpretOk;
+                        }
                     }
                 }
                 OpCode::Cast => {
@@ -554,6 +731,12 @@ impl EiraVM {
                             reg_start,
                             reg_start as usize + arity
                         );
+                    }
+
+                    if spell.spell.is_long {
+                        let promise = self.spawn_long_task(spell, arg_start);
+                        set_register!(base, dest, Value::Promise(promise));
+                        continue;
                     }
 
                     let frame_slot_start = self.stack.len();
@@ -903,6 +1086,40 @@ impl EiraVM {
                         Some(value) => set_register!(base, dest, value),
                         // End of iteration
                         None => frame!().ip += jump_offset as usize,
+                    }
+                }
+
+                OpCode::Bide => {
+                    let dest = frame!().read_byte();
+                    let promise_reg = frame!().read_byte();
+
+                    let promise = match get_register!(base, promise_reg) {
+                        Value::Promise(promise) => promise.clone(),
+                        other => {
+                            let msg = format!("Expected a promise to bide on, got {:?}.", other);
+                            fail!("{}", msg);
+                        }
+                    };
+
+                    let mut state = promise.borrow_mut();
+                    match &mut *state {
+                        PromiseState::Fulfilled(value) => {
+                            let value = value.clone();
+                            drop(state);
+                            set_register!(base, dest, value);
+                        }
+                        PromiseState::Broken(msg) => {
+                            let msg = msg.clone();
+                            drop(state);
+                            fail!("A promise was broken.\n{}", msg);
+                        }
+                        PromiseState::Pending { waiters } => {
+                            waiters.push(Waiter {
+                                task: self.current_task,
+                                dest: base + dest as usize,
+                            });
+                            return InterpretResult::Suspended;
+                        }
                     }
                 }
             }

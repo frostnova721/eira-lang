@@ -7,6 +7,7 @@ use std::{
 use crate::values::{iterator::{IteratorObject, IteratorState}, sign::{SignObject, SignSchema}};
 use crate::values::spell::{ClosureObject, SpellObject};
 use crate::values::{deck::DeckObject, native_spell::NativeSpell};
+use crate::values::promise::{PromiseRef, PromiseState};
 
 /// The value's container for runtime
 #[derive(Debug, Clone)]
@@ -23,6 +24,7 @@ pub enum Value {
     NativeSpell(NativeSpell),
     Range(f64, f64),
     Iterator(Rc<RefCell<IteratorObject>>),
+    Promise(PromiseRef),
     Emptiness,
 }
 
@@ -42,6 +44,7 @@ impl Value {
             Self::NativeSpell(_) => ValueType::NativeSpell,
             Self::Range(_, _) => ValueType::Range,
             Self::Iterator(_) => ValueType::Iterator,
+            Self::Promise(_) => ValueType::Promise,
         }
     }
 
@@ -127,6 +130,7 @@ impl Value {
             (Self::SignSchema(a), Self::SignSchema(b)) => a == b,
             (Self::Deck(a), Self::Deck(b)) => a == b,
             (Self::Iterator(a), Self::Iterator(b)) => a == b,
+            (Self::Promise(a), Self::Promise(b)) => Rc::ptr_eq(a, b),
             _ => false,
         }
     }
@@ -143,6 +147,7 @@ impl PartialEq for Value {
             (Self::Emptiness, Self::Emptiness) => true,
             // Closures are unique runtime objects and should not be considered equal
             (Self::Iterator(a), Self::Iterator(b)) => a == b,
+            (Self::Promise(a), Self::Promise(b)) => Rc::ptr_eq(a, b),
             _ => false,
         }
     }
@@ -171,6 +176,7 @@ impl Hash for Value {
                 b.to_bits().hash(state)
             }
             Self::Iterator(_) => {} // not a compile time const
+            Self::Promise(p) => Rc::as_ptr(p).hash(state),
         }
     }
 }
@@ -228,6 +234,11 @@ pub fn print_value(value: Value) {
                 }
             }
         }
+        Value::Promise(promise) => match &*promise.borrow() {
+            PromiseState::Pending { .. } => println!("Promise <pending>"),
+            PromiseState::Fulfilled(_) => println!("Promise <fulfilled>"),
+            PromiseState::Broken(_) => println!("Promise <broken>"),
+        },
     }
 }
 
@@ -250,5 +261,6 @@ pub enum ValueType {
     NativeSpell,
     Range,
     Iterator,
+    Promise,
     Emptiness,
 }

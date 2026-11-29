@@ -194,6 +194,7 @@ impl Parser {
             match self.current.token_type {
                 TokenType::Tome => return,
                 TokenType::Spell => return,
+                TokenType::Long => return,
                 TokenType::Mark => return,
                 TokenType::Bind => return,
                 TokenType::Seal => return,
@@ -234,7 +235,10 @@ impl Parser {
         } else if self.match_token(TokenType::Bind) {
             res = self.variable_declaration(false, visisibility);
         } else if self.match_token(TokenType::Spell) {
-            res = self.spell_declaration(None, visisibility);
+            res = self.spell_declaration(None, visisibility, false);
+        } else if self.match_token(TokenType::Long) {
+            self.consume(TokenType::Spell, "Expected 'spell' after 'long'.");
+            res = self.spell_declaration(None, visisibility, true);
         } else if self.match_token(TokenType::Sign) {
             res = self.sign_declaration(visisibility);
         } else if self.match_token(TokenType::Attune) {
@@ -384,6 +388,11 @@ impl Parser {
                 prefix: None,
                 infix: Some(Self::binary),
                 precedence: Precedence::Equality,
+            },
+            TokenType::Bide => ParseRule {
+                prefix: Some(Self::bide),
+                infix: None,
+                precedence: Precedence::None,
             },
             TokenType::BraceLeft => ParseRule {
                 prefix: None,

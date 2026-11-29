@@ -52,6 +52,7 @@ pub struct WeaveAnalyzer<'a> {
     pub(super) loop_depth: usize,
     pub(super) current_realm: Realm, // track the realm (scope type) the analyzer is in!
     pub(super) spell_stack: Vec<String>, // track the current spell name
+    pub(super) in_long_spell: bool,
 
     pub(super) current_upvalues: Vec<UpValue>, // upvalue for currently resolving spell
     pub(super) spell_base_depth: usize, // depth where current spell body starts (parameters live here)
@@ -69,6 +70,7 @@ impl<'a> WeaveAnalyzer<'a> {
             loop_depth: 0,
             current_realm: Realm::Genesis,
             spell_stack: vec![],
+            in_long_spell: false,
             current_upvalues: vec![],
             spell_base_depth: 0,
             spell_slot_counter: 0,
@@ -174,7 +176,8 @@ impl<'a> WeaveAnalyzer<'a> {
                 return_weave,
                 attuned_to,
                 visibility,
-            } => self.analyze_spell(name, reagents, visibility, return_weave, attuned_to, body),
+                is_long,
+            } => self.analyze_spell(name, reagents, visibility, return_weave, attuned_to, body, is_long),
             Decl::Sign {
                 name,
                 marks,
@@ -368,6 +371,7 @@ impl<'a> WeaveAnalyzer<'a> {
                     token,
                 })
             }
+            Expr::Bide { promise, token } => self.analyze_bide_expr(*promise, token),
             Expr::Cursed { .. } => todo!(),
         }
     }
@@ -476,6 +480,7 @@ impl<'a> WeaveAnalyzer<'a> {
                 }
                 res.unwrap()
             }
+            Weave::Promise(_) => Weaver::weave_promise(base_weave, inner_weave).unwrap(),
             Weave::Maybe(_) => {
                 let res = Weaver::weave_maybe(base_weave, inner_weave);
                 if res.is_err() {
@@ -616,6 +621,7 @@ impl<'a> WeaveAnalyzer<'a> {
             }),
             "Deck" => Some(Weave::Deck(Box::new(Weave::Empty), None)),
             "Maybe" => Some(Weave::Maybe(Box::new(Weave::Empty))),
+            "Promise" => Some(Weave::Promise(Box::new(Weave::Empty))),
             _ => {
                 // match user defined types!
                 let Some(symbol) = self.symbol_table.resolve(&name.to_string()) else {

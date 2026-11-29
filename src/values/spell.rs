@@ -11,9 +11,11 @@ pub struct SpellObject {
     pub arity: u8, // 255 should be enough. (please seek help if its not for you)
     pub upvalue_count: i32,
     pub constants: Vec<Value>,
-    pub bytecode: Vec<u8>, // asynchronous: bool,
+    pub bytecode: Vec<u8>,
     /// Maps bytecode offsets back to source locations, for runtime errors.
     pub lines: LineTable,
+    /// Long spells run as their own task and release a promise when cast.
+    pub is_long: bool,
 }
 
 /// A source location attached to a run of bytecode.
@@ -66,6 +68,20 @@ pub struct SpellInfo {
 
     /// The upvalues captured by the spell
     pub upvalues: Vec<UpValue>,
+
+    /// Whether this is a long spell (casting it releases a `Promise`)
+    pub is_long: bool,
+}
+
+impl SpellInfo {
+    /// The weave a cast of this spell evaluates to.
+    pub fn cast_weave(&self) -> Weave {
+        if self.is_long {
+            Weave::Promise(Box::new(self.release_weave.clone()))
+        } else {
+            self.release_weave.clone()
+        }
+    }
 }
 
 #[derive(Debug, Clone)]

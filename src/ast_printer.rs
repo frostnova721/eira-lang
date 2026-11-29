@@ -73,7 +73,7 @@ impl AstPrinter {
                     self.print_expr(&Self::next_prefix(prefix, is_last), init, true);
                 }
             },
-            Decl::Spell { name, reagents, body, return_weave, visibility, attuned_to } => {
+            Decl::Spell { name, reagents, body, return_weave, visibility, attuned_to, is_long } => {
                 let ret_str = if let Some(rw) = return_weave {
                     format!(" -> {}", rw.base.lexeme)
                 } else {
@@ -95,8 +95,12 @@ impl AstPrinter {
                     prefix,
                     is_last,
                     &format!(
-                        "Spell: {}{}{}{}",
-                        vis_str, name.lexeme, ret_str, att_str
+                        "Spell: {}{}{}{}{}",
+                        vis_str,
+                        if *is_long { "long " } else { "" },
+                        name.lexeme,
+                        ret_str,
+                        att_str
                     ),
                 );
 
@@ -383,6 +387,10 @@ impl AstPrinter {
                 self.print_expr(&next, start, false);
                 self.print_expr(&next, end, true);
             },
+            Expr::Bide { promise, .. } => {
+                self.write(prefix, is_last, "Bide");
+                self.print_expr(&Self::next_prefix(prefix, is_last), promise, true);
+            }
         }
     }
 
@@ -887,6 +895,11 @@ impl AstPrinter {
                 self.print_woven_expr(&next, start, false);
                 self.print_woven_expr(&next, end, true);
             },
+            WovenExpr::Bide { promise, weave, .. } => {
+                let tap = self.tapestry_info(&weave.get_tapestry());
+                self.write(prefix, is_last, &format!("Bide{}", tap));
+                self.print_woven_expr(&Self::next_prefix(prefix, is_last), promise, true);
+            }
         }
     }
 
