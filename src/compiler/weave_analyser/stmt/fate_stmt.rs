@@ -1,5 +1,7 @@
 use crate::{
-    compiler::{Expr, Stmt, WovenStmt, strand::CONDITIONAL_STRAND, }, weave_analyser::{WeaveAnalyzer, WeaveResult},
+    Value,
+    compiler::{Expr, Stmt, WovenExpr, WovenStmt, strand::CONDITIONAL_STRAND},
+    weave_analyser::{WeaveAnalyzer, WeaveResult},
 };
 
 impl WeaveAnalyzer<'_> {
@@ -31,6 +33,18 @@ impl WeaveAnalyzer<'_> {
                     Some(e_b) => Some(Box::new(self.analyze_statement(*e_b)?)),
                     None => None,
                 };
+
+                // Both branches are analyzed above, so errors in the dead one are still reported.
+                if let WovenExpr::Literal { value: Value::Bool(is_true), .. } = &w_condition {
+                    if *is_true {
+                        return Ok(w_then);
+                    }
+                    return Ok(match w_else {
+                        Some(w_else) => *w_else,
+                        None => WovenStmt::Block { statements: vec![] },
+                    });
+                }
+
                 Ok(WovenStmt::Fate {
                     condition: w_condition,
                     then_branch: Box::new(w_then),

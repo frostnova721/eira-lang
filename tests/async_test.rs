@@ -19,6 +19,7 @@ fn options() -> CompilerOptions {
         print_woven_ast: None,
         print_instructions: false,
         print_bytecode: false,
+        no_warnings: false,
     }
 }
 

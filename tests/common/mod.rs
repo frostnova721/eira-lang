@@ -29,6 +29,7 @@ impl SourceProject {
         fs::write(self.root.join(name), source).expect("write test source");
     }
 
+    #[allow(unused)]
     pub fn compiler(&self) -> Compiler {
         Compiler::new(
             self.root.join("main.eira").to_str().unwrap().to_owned(),
@@ -38,6 +39,7 @@ impl SourceProject {
                 print_woven_ast: None,
                 print_instructions: false,
                 print_bytecode: false,
+                no_warnings: false,
             },
             None,
         )

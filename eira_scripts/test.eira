@@ -1,3 +1,5 @@
-bind x: Maybe<Num> = 10;
+while true {
 
-chant x + 10;
+}
+
+chant "hi";

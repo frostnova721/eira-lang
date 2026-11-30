@@ -17,6 +17,7 @@ fn compile(source: &str) -> CompiledCode {
         print_woven_ast: None,
         print_instructions: false,
         print_bytecode: false,
+        no_warnings: false,
     };
     let mut compiler = Compiler::new("REPL".to_string(), options, None);
     compiler
@@ -103,6 +104,15 @@ fn bind_of_a_deck_is_not_propagated() {
     let code = compile(source);
     assert!(has(&code, |i| matches!(i, Instruction::Add { .. })), "{:?}", code.instructions);
     assert_eq!(run(source), "4\n");
+}
+
+#[test]
+fn maybe_bind_is_not_propagated() {
+    // The literal is a Num but the bind is a Maybe<Num>, so reads must stay real reads.
+    let source = "bind x: Maybe<Num> = 5; chant x manifests; chant x!;";
+    let code = compile(source);
+    assert!(has(&code, |i| matches!(i, Instruction::GetGlobal { .. })), "{:?}", code.instructions);
+    assert_eq!(run(source), "true\n5\n");
 }
 
 #[test]
@@ -212,6 +222,7 @@ fn propagated_global_is_still_declared_for_host_casts() {
             print_woven_ast: None,
             print_instructions: false,
             print_bytecode: false,
+            no_warnings: false,
         },
         None,
     );

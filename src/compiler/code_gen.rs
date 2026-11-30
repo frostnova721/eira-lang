@@ -1307,12 +1307,17 @@ impl CodeGen {
 
     fn gen_while_instructions(&mut self, condition: WovenExpr, body: WovenStmt) -> GenResult<u8> {
         let start = self.instructions.len();
-        let cond_reg = self.gen_from_expr(condition)?;
 
-        let exit = self.write_jump(Instruction::JumpIfFalse {
-            condition_reg: cond_reg,
-            offset: 0xffff,
-        });
+        // `while true` needs no condition check, only the jump back.
+        let runs_forever = matches!(condition, WovenExpr::Literal { value: Value::Bool(true), .. });
+        let mut exit = None;
+        if !runs_forever {
+            let cond_reg = self.gen_from_expr(condition)?;
+            exit = Some(self.write_jump(Instruction::JumpIfFalse {
+                condition_reg: cond_reg,
+                offset: 0xffff,
+            }));
+        }
 
         // Add a loop block before the body to manipulate iteration incase of severs or flows
         self.loop_blocks.push(LoopBlock {
@@ -1325,7 +1330,9 @@ impl CodeGen {
         // get the final index of the loop for the flow to jump
         let loop_idx = self.write_loop(start)?;
 
-        self.patch_jump(exit)?;
+        if let Some(exit) = exit {
+            self.patch_jump(exit)?;
+        }
 
         let block = self.loop_blocks.pop().unwrap();
         let severs = block.severs;
@@ -1339,7 +1346,7 @@ impl CodeGen {
             self.patch_jump_to(jump, loop_idx)?;
         }
 
-        Ok(cond_reg)
+        Ok(self.register_index)
     }
 
     fn gen_fate_instructions(

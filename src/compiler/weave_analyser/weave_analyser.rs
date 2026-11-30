@@ -1,24 +1,15 @@
 use std::path::PathBuf;
 
 use crate::{
-    Value::{self},
-    compiler::{
-        Expr, Stmt, WovenExpr, WovenStmt,
-        ast::decl::{Decl, WovenDecl},
-        diagnostics::{Augury, CompilationPhase, SourceLocation},
-        parser::types::ParsedWeave,
-        scanner::Token,
-        strand::{
+    Value::{self}, compiler::{
+        Expr, Stmt, WovenExpr, WovenStmt, ast::decl::{Decl, WovenDecl}, diagnostics::{Augury, CompilationPhase, SourceLocation}, parser::types::ParsedWeave, scanner::Token, strand::{
             ADDITIVE_STRAND, CALLABLE_STRAND, CONCATINABLE_STRAND, CONDITIONAL_STRAND,
             DIVISIVE_STRAND, EQUATABLE_STRAND, INDEXIVE_STRAND, ITERABLE_STRAND, MAYBE_STRAND,
             MULTIPLICATIVE_STRAND, NO_STRAND, ORDINAL_STRAND, SUBTRACTIVE_STRAND,
-        },
-        symbol_table::{Symbol, SymbolTable},
-        token_type::TokenType,
-        weave_analyser::WeaveAnalyzerContext,
-        weaves::{Weave, Weaver},
-    },
-    values::spell::UpValue,
+        }, symbol_table::{Symbol, SymbolTable}, token_type::TokenType, weave_analyser::{
+            WeaveAnalyzerContext, control_flow::{Exits, decl_token, declaration_exits, exits, stmt_token, unreachable_reason},
+        }, weaves::{Weave, Weaver},
+    }, values::spell::UpValue,
 };
 
 #[derive(Debug, Clone)]
@@ -109,8 +100,29 @@ impl<'a> WeaveAnalyzer<'a> {
 
     pub(super) fn analyze_decls(&mut self, decls: Vec<Decl>) -> WeaveResult<Vec<WovenDecl>> {
         let mut w_decls: Vec<WovenDecl> = Vec::new();
+        let mut stopper: Option<Exits> = None;
+        let mut warned = false;
+
         for decl in decls {
             let woven = self.analyze_decl(decl)?;
+
+            if let Some(stopped_by) = stopper {
+                if !warned {
+                    if let Some(token) = decl_token(&woven) {
+                        self.warn(
+                            &format!("Unreachable code: after {}", unreachable_reason(stopped_by)),
+                            token,
+                        );
+                    }
+                    warned = true;
+                }
+                continue;
+            }
+
+            let decl_exits = declaration_exits(&woven);
+            if !decl_exits.fallthrough {
+                stopper = Some(decl_exits);
+            }
             w_decls.push(woven);
         }
         Ok(w_decls)
@@ -147,8 +159,32 @@ impl<'a> WeaveAnalyzer<'a> {
 
     pub(super) fn analyze_statements(&mut self, stmts: Vec<Stmt>) -> WeaveResult<Vec<WovenStmt>> {
         let mut w_stmts: Vec<WovenStmt> = Vec::new();
+
+        let mut stopper: Option<Exits> = None;
+        let mut warned = false;
+
         for stmt in stmts {
             let woven = self.analyze_statement(stmt)?;
+
+            if let Some(stopped_by) = stopper {
+                if !warned {
+                    if let Some(token) = stmt_token(&woven) {
+                        self.warn(
+                            &format!("Unreachable code: after {}", unreachable_reason(stopped_by)),
+                            token,
+                        );
+                    }
+                    warned = true;
+                }
+
+                continue;
+            }
+
+            let exits = exits(&woven);
+            if !exits.fallthrough {
+                stopper = Some(exits);
+            }
+
             w_stmts.push(woven);
         }
 
@@ -177,7 +213,15 @@ impl<'a> WeaveAnalyzer<'a> {
                 attuned_to,
                 visibility,
                 is_long,
-            } => self.analyze_spell(name, reagents, visibility, return_weave, attuned_to, body, is_long),
+            } => self.analyze_spell(
+                name,
+                reagents,
+                visibility,
+                return_weave,
+                attuned_to,
+                body,
+                is_long,
+            ),
             Decl::Sign {
                 name,
                 marks,
@@ -288,13 +332,17 @@ impl<'a> WeaveAnalyzer<'a> {
             Expr::Access { .. } | Expr::SafeAccess { .. } => {
                 self.analyze_access_expr(expected_weave, expr)
             }
-            Expr::Vault { entries, token } => self.analyze_vault_expr(expected_weave, entries, token),
+            Expr::Vault { entries, token } => {
+                self.analyze_vault_expr(expected_weave, entries, token)
+            }
             Expr::Deck { elements, token } => {
                 self.analyze_deck_expr(expected_weave, elements, token)
             }
-            Expr::Index { collection, index, token } => {
-                self.analyze_index_expr(expected_weave, *collection, *index, token)
-            }
+            Expr::Index {
+                collection,
+                index,
+                token,
+            } => self.analyze_index_expr(expected_weave, *collection, *index, token),
             Expr::IndexSet {
                 collection,
                 index,
@@ -357,10 +405,7 @@ impl<'a> WeaveAnalyzer<'a> {
                 if matches!(w_start.weave(), Weave::Num) && matches!(w_end.weave(), Weave::Num) {
                     // valid range
                 } else {
-                    self.error(
-                        "Range bounds must be of Num Weave!",
-                        token.clone(),
-                    );
+                    self.error("Range bounds must be of Num Weave!", token.clone());
                     return Ok(WovenExpr::Cursed { span: None });
                 }
 
@@ -380,20 +425,33 @@ impl<'a> WeaveAnalyzer<'a> {
         if parsed_weave.base.lexeme == "Vault" {
             let token = parsed_weave.base.clone();
             let (Some(key), Some(value)) = (parsed_weave.inner, parsed_weave.value) else {
-                return Err(WeaveError { msg: "Vault requires key and value types: Vault<K, V>.".into(), token });
+                return Err(WeaveError {
+                    msg: "Vault requires key and value types: Vault<K, V>.".into(),
+                    token,
+                });
             };
             let key = self.analyze_parsed_weave(*key)?;
             let value = self.analyze_parsed_weave(*value)?;
             if !matches!(key, Weave::Num | Weave::Text | Weave::Truth) {
-                return Err(WeaveError { msg: "Vault keys must be Num, Text, or Truth.".into(), token });
+                return Err(WeaveError {
+                    msg: "Vault keys must be Num, Text, or Truth.".into(),
+                    token,
+                });
             }
             if matches!(value, Weave::Maybe(_) | Weave::Empty) {
                 return Err(WeaveError { msg: "Vault values cannot be Maybe or Empty until nested optional values are supported.".into(), token });
             }
             if parsed_weave.capacity.is_some_and(|n| n > u32::MAX as usize) {
-                return Err(WeaveError { msg: "Vault capacity exceeds 4294967295 entries.".into(), token });
+                return Err(WeaveError {
+                    msg: "Vault capacity exceeds 4294967295 entries.".into(),
+                    token,
+                });
             }
-            return Ok(Weave::Vault(Box::new(key), Box::new(value), parsed_weave.capacity));
+            return Ok(Weave::Vault(
+                Box::new(key),
+                Box::new(value),
+                parsed_weave.capacity,
+            ));
         }
         let Some(base_weave) = self.get_weave_from_name(&parsed_weave.base.lexeme) else {
             self.error(

@@ -83,4 +83,19 @@ impl Augury {
             })
             .collect()
     }
+
+     pub fn list_omens(&self) -> Vec<String> {
+        self.omens
+            .iter()
+            .map(|c| {
+                format!(
+                    "OMEN: {}\nat [\x1b[4m{}:{}:{}\x1b[0m]\n",
+                    c.message,
+                    c.location.file.display(),
+                    c.location.line,
+                    c.location.column,
+                )
+            })
+            .collect()
+    }
 }

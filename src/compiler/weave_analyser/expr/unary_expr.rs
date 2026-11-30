@@ -32,7 +32,7 @@ impl WeaveAnalyzer<'_> {
             let weave = expr.weave();
 
             if let Some(expected) = expected_weave {
-                if expected.accepts(&weave) {
+                if !expected.accepts(&weave) {
                     self.error(
                                 &format!(
                                     "The result weave of the unary operation '{}' does not match the expected weave '{}'",

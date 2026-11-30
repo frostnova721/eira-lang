@@ -16,6 +16,7 @@ fn compile(source: &str) -> CompiledCode {
         print_woven_ast: None,
         print_instructions: false,
         print_bytecode: false,
+        no_warnings: false,
     };
     let mut compiler = Compiler::new("REPL".to_string(), options, None);
     compiler

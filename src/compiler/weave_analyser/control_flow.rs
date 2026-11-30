@@ -1,4 +1,10 @@
-use crate::compiler::{WovenStmt, ast::decl::WovenDecl};
+use crate::{
+    Token, Value,
+    compiler::{
+        WovenExpr, WovenStmt,
+        ast::decl::WovenDecl,
+    },
+};
 
 /// Defines the possible exits from a statement or block of code, such as return, break, continue, or throw.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -83,7 +89,26 @@ pub(super) fn exits(stmt: &WovenStmt) -> Exits {
             };
             then_exits.union(else_exits)
         }
-        WovenStmt::While { body, .. } | WovenStmt::Cycle { body, .. } => {
+        WovenStmt::While { condition, body } => {
+            let body_exits = exits(body);
+            let runs_forever = matches!(
+                condition,
+                WovenExpr::Literal {
+                    value: Value::Bool(true),
+                    ..
+                }
+            );
+
+            // `while true` only ends through a sever
+            Exits {
+                fallthrough: !runs_forever || body_exits.breaks,
+                returns: body_exits.returns,
+                breaks: false,
+                continues: false,
+                throws: false,
+            }
+        }
+        WovenStmt::Cycle { body, .. } => {
             let body_exits = exits(body);
 
             Exits {
@@ -103,7 +128,7 @@ pub(super) fn exits(stmt: &WovenStmt) -> Exits {
     }
 }
 
-fn declaration_exits(decl: &WovenDecl) -> Exits {
+pub(super) fn declaration_exits(decl: &WovenDecl) -> Exits {
     match decl {
         WovenDecl::Statement { stmt, .. } => exits(stmt),
         WovenDecl::Spell { .. }
@@ -112,5 +137,53 @@ fn declaration_exits(decl: &WovenDecl) -> Exits {
         | WovenDecl::Sign { .. }
         | WovenDecl::VarDeclaration { .. }
         | WovenDecl::Cursed { .. } => Exits::next(),
+    }
+}
+
+pub(super) fn stmt_token(stmt: &WovenStmt) -> Option<Token> {
+    let token: Token = match stmt {
+        WovenStmt::ExprStmt { expr } => expr.token(),
+        WovenStmt::Fate { condition, .. } => condition.token(),
+        WovenStmt::While { condition, .. } => condition.token(),
+        WovenStmt::Chant { expression } => expression.token(),
+        WovenStmt::Block { statements } => return statements.first().and_then(stmt_token),
+        WovenStmt::Sever { token }
+        | WovenStmt::Flow { token }
+        | WovenStmt::Release { token, .. } => token.clone(),
+        WovenStmt::Declaration(decl) => return decl_token(decl),
+        WovenStmt::Cursed { .. } => return None,
+        WovenStmt::Cycle { iterable, .. } => iterable.token(),
+    };
+
+    if token.line == 0 && token.column == 0 {
+        None
+    } else {
+        Some(token)
+    }
+}
+
+/// Statements in a block arrive wrapped as declarations, so look inside them too.
+pub(super) fn decl_token(decl: &WovenDecl) -> Option<Token> {
+    match decl {
+        WovenDecl::Statement { stmt, .. } => stmt_token(stmt),
+        WovenDecl::VarDeclaration { name, .. }
+        | WovenDecl::Spell { name, .. }
+        | WovenDecl::Sign { name, .. } => Some(name.clone()),
+        WovenDecl::Attune { sign, .. } => Some(sign.clone()),
+        WovenDecl::Tether { .. } | WovenDecl::Cursed { .. } => None,
+    }
+}
+
+pub(super) fn unreachable_reason(stopper: Exits) -> &'static str {
+    if stopper.returns {
+        "release"
+    } else if stopper.breaks {
+        "sever"
+    } else if stopper.continues {
+        "flow"
+    } else if stopper.throws {
+        "throw"
+    } else {
+        "a never ending loop"
     }
 }

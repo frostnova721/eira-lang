@@ -19,6 +19,7 @@ pub struct CompilerOptions {
     pub print_woven_ast: Option<u8>,
     pub print_instructions: bool,
     pub print_bytecode: bool,
+    pub no_warnings: bool,
 }
 
 pub struct Compiler {
@@ -81,6 +82,10 @@ impl Compiler {
         if self.options.print_woven_ast.is_some() {
             println!("Woven AST:");
             print_woven_ast(&woven_ast, self.options.print_woven_ast.unwrap());
+        }
+
+        if !self.options.no_warnings {
+            eprintln!("{}", self.augury.list_omens().join("\n"));
         }
 
         if self.augury.is_cursed() {

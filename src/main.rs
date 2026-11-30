@@ -17,6 +17,7 @@ fn main() {
         print_woven_ast: None,
         print_instructions: false,
         print_bytecode: false,
+        no_warnings: false,
     };
 
     let mut stop_after_compile = false;
@@ -50,6 +51,8 @@ fn main() {
                 compiler_options.print_bytecode = true;
             } else if *arg == "no-run".to_owned() {
                stop_after_compile = true;
+            } else if *arg == "no-warn".to_owned() {
+                compiler_options.no_warnings = true;
             }
             args.remove(i);
         } else {
@@ -84,6 +87,8 @@ fn main() {
         eprintln!("Oh no! Eira was cursed during the compilation of the scroll!\n");
         eprintln!("{}", compiled.err().unwrap().msg);
         return;
+    } else {
+        // println!("Compilation finished successfully without errors.");
     }
 
     if stop_after_compile {

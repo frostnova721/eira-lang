@@ -1,5 +1,6 @@
 use crate::{
-    compiler::{Expr, Stmt, WovenStmt, strand::CONDITIONAL_STRAND},
+    Value,
+    compiler::{Expr, Stmt, WovenExpr, WovenStmt, strand::CONDITIONAL_STRAND},
     weave_analyser::{WeaveAnalyzer, WeaveResult},
 };
 
@@ -23,6 +24,14 @@ impl WeaveAnalyzer<'_> {
             return Ok(WovenStmt::Cursed { span: None });
         }
 
+        if let WovenExpr::Literal {
+            value: Value::Bool(false),
+            ..
+        } = w_condition
+        {
+            return Ok(WovenStmt::Block { statements: vec![] });
+        }
+
         // enter loop scope (for sever, flow purposes)
         self.loop_depth += 1;
 
@@ -30,6 +39,15 @@ impl WeaveAnalyzer<'_> {
 
         // loop scope exit
         self.loop_depth -= 1;
+
+        // A loop that never runs. The body was still analyzed for errors.
+        if let WovenExpr::Literal {
+            value: Value::Bool(false),
+            ..
+        } = &w_condition
+        {
+            return Ok(WovenStmt::Block { statements: vec![] });
+        }
 
         Ok(WovenStmt::While {
             condition: w_condition,
