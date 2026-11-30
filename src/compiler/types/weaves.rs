@@ -13,7 +13,9 @@ pub enum Weave {
     Num,
     Text,
     Truth,
-    Spell { release: Box<Weave> },
+    Spell {
+        release: Box<Weave>,
+    },
     Sign(String /* name */),
     Deck(Box<Weave>, Option<usize>),
     Maybe(Box<Weave>),
@@ -35,14 +37,21 @@ impl Weave {
     /// Whether a value of weave `provided` satisfies `self` exactly, treating
     /// an already-reported failure as satisfying anything.
     pub fn accepts(&self, provided: &Weave) -> bool {
-        self == provided || self.is_cursed() || provided.is_cursed()
+        if self == provided || self.is_cursed() || provided.is_cursed() {
+            return true;
+        }
+
+        match self {
+            Self::Maybe(inner) => **inner == *provided || *provided == Weave::Empty,
+            _ => false,
+        }
     }
 
     pub fn can_sub_weave(&self) -> bool {
         return matches!(
             self,
             Weave::Spell { .. } | Weave::Deck(_, _) | Weave::Maybe(_) | Weave::Promise(_)
-        )
+        );
     }
 
     pub fn get_tapestry(&self) -> Tapestry {
@@ -72,7 +81,12 @@ impl Weave {
 
     pub fn get_name(&self) -> String {
         match self {
-            Weave::Vault(key, value, limit) => format!("Vault<{}, {}{}>", key.get_name(), value.get_name(), limit.map(|n| format!(", {n}")).unwrap_or_default()),
+            Weave::Vault(key, value, limit) => format!(
+                "Vault<{}, {}{}>",
+                key.get_name(),
+                value.get_name(),
+                limit.map(|n| format!(", {n}")).unwrap_or_default()
+            ),
             Weave::Num => "Num".to_string(),
             Weave::Text => "Text".to_string(),
             Weave::Truth => "Truth".to_string(),
@@ -85,7 +99,7 @@ impl Weave {
                 } else {
                     ""
                 };
-                return format!("Deck<{}{}>", inner.get_name(), str)
+                return format!("Deck<{}{}>", inner.get_name(), str);
             }
             Weave::Maybe(base) => format!("Maybe<{}>", base.get_name()),
             Weave::Promise(inner) => format!("Promise<{}>", inner.get_name()),
@@ -113,7 +127,6 @@ impl Weave {
         }
     }
 }
-
 
 #[derive(Debug, Clone)]
 pub struct WeaverError(pub String);

@@ -1,8 +1,7 @@
 use std::{cell::RefCell, collections::HashMap, fmt::Display, rc::Rc};
 
 use crate::{
-    compiler::{types::Visibility, weaves::Weave},
-    values::{sign::SignInfo, spell::SpellInfo},
+    Value, compiler::{types::Visibility, weaves::Weave}, values::{sign::SignInfo, spell::SpellInfo},
 };
 
 #[derive(Debug)]
@@ -13,7 +12,7 @@ pub struct SymbolTable {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum SymbolKind {
-    Variable { mutable: bool },
+    Variable { mutable: bool, constant: Option<Value> },
     Spell(SpellInfo),
     Sign(SignInfo),
     Module(HashMap<String, Symbol>),
@@ -82,12 +81,13 @@ impl SymbolTable {
         mutable: bool,
         slot_idx: usize,
         parent: Option<Rc<Symbol>>,
+        constant: Option<Value>,
         visibility: Visibility,
     ) -> Option<Symbol> {
         self.add_symbol(
             name,
             weave,
-            SymbolKind::Variable { mutable },
+            SymbolKind::Variable { mutable, constant },
             parent,
             slot_idx,
             visibility,

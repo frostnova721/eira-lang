@@ -531,23 +531,6 @@ impl<'a> WeaveAnalyzer<'a> {
         }
     }
 
-    pub(super) fn can_assign(&self, expected: &Weave, provided: &Weave) -> bool {
-        if expected.accepts(provided) {
-            return true;
-        }
-
-        match (expected, provided) {
-            (Weave::Maybe(ai), b) => {
-                if *b == Weave::Empty {
-                    return true;
-                }
-                ai.as_ref() == provided
-            }
-            // (_, Weave::Maybe(bi)) => self.match_weave(expected, bi),
-            _ => false,
-        }
-    }
-
     /// Resolve and add an upvalue for a symbol
     pub(super) fn resolve_n_add_upvalue(&mut self, symbol: &Symbol) -> WeaveResult<()> {
         // Only capture as upvalue if variable is from the spell's defining scope or outer

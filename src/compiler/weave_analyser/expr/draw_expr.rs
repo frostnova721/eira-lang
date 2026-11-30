@@ -59,7 +59,7 @@ impl WeaveAnalyzer<'_> {
                 };
 
                 let mark_weave = mark_val.weave();
-                if self.can_assign(field, &mark_weave) {
+                if field.accepts(&mark_weave) {
                     w_marks.push(WovenEtchedMark {
                         name: mark.name.clone(),
                         expr: mark_val.clone(),

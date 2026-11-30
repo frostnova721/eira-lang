@@ -127,7 +127,8 @@ mod weave_analyser_test {
 
     #[test]
     fn binary_add_numbers_ok() {
-        let src = "chant 1 + 2;";
+        // A variable operand keeps constant folding from replacing the Binary node.
+        let src = "mark a = 1; chant a + 2;";
         let stmts = analyze_helper(src).expect("weave analyze ok");
         let expr = first_expr(&stmts);
         if let WovenExpr::Binary { weave, .. } = expr {
@@ -147,7 +148,7 @@ mod weave_analyser_test {
 
     #[test]
     fn unary_minus_number_ok() {
-        let src = "chant -1;";
+        let src = "mark a = 1; chant -a;";
         let stmts = analyze_helper(src).expect("weave analyze ok");
         let expr = first_expr(&stmts);
         if let WovenExpr::Unary { weave, .. } = expr {
@@ -331,9 +332,9 @@ mod weave_analyser_test {
 
     #[test]
     fn comparison_operators_return_truth_weave() {
-        let src = "mark result = 5 > 3;";
+        let src = "mark n = 5; mark result = n > 3;";
         let stmts = analyze_helper(src).expect("comparison ok");
-        if let WovenDecl::VarDeclaration { initializer, .. } = &stmts[0] {
+        if let WovenDecl::VarDeclaration { initializer, .. } = &stmts[1] {
             if let Some(WovenExpr::Binary { weave, .. }) = initializer {
                 // truth weave has conditional strand
                 assert!(weave.get_tapestry().has_strand(CONDITIONAL_STRAND));

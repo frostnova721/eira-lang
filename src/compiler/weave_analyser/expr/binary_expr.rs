@@ -1,6 +1,14 @@
-use crate::{Token, compiler::{
-    Expr, WovenExpr, strand::{ADDITIVE_STRAND, CONCATINABLE_STRAND}, token_type::TokenType, weaves::Weave,
-}, weave_analyser::{WeaveAnalyzer, WeaveResult}};
+use crate::{
+    Token,
+    compiler::{
+        Expr, WovenExpr,
+        strand::{ADDITIVE_STRAND, CONCATINABLE_STRAND},
+        token_type::TokenType,
+        weave_analyser::const_folder::fold_binary,
+        weaves::Weave,
+    },
+    weave_analyser::{WeaveAnalyzer, WeaveResult},
+};
 
 impl WeaveAnalyzer<'_> {
     pub(crate) fn analyze_binary_expr(
@@ -93,7 +101,7 @@ impl WeaveAnalyzer<'_> {
         };
 
         if let Some(expected) = expected_weave {
-            if *expected != result_weave {
+            if !expected.accepts(&result_weave) {
                 self.error(
                             &format!(
                                 "The result weave of the binary operation '{}' does not match the expected weave '{}'",
@@ -104,6 +112,14 @@ impl WeaveAnalyzer<'_> {
                         );
                 return Ok(WovenExpr::Cursed { span: None });
             }
+        }
+
+        if let Some(folded) = fold_binary(&w_left, &w_right, operator.token_type) {
+            return Ok(WovenExpr::Literal {
+                value: folded,
+                token: operator,
+                weave: result_weave,
+            });
         }
 
         Ok(WovenExpr::Binary {

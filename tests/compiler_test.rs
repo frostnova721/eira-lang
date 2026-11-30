@@ -63,11 +63,12 @@ fn failed_expressions_do_not_cascade_into_more_errors() {
 fn codegen_errors_are_reported_through_augury() {
     // One expression needing more than 255 live registers. It nests 300 levels deep,
     // so run it with more stack than a test thread gets by default.
+    // The terms are a variable so constant folding can't collapse them.
     std::thread::Builder::new()
         .stack_size(64 * 1024 * 1024)
         .spawn(|| {
-            let terms = vec!["1"; 300].join(" + ");
-            let project = SourceProject::new(&format!("chant 0;\nchant {terms};"));
+            let terms = vec!["x"; 300].join(" + ");
+            let project = SourceProject::new(&format!("mark x = 1;\nchant {terms};"));
             let mut compiler = project.compiler();
             let error = compiler
                 .compile_to_bytecode()

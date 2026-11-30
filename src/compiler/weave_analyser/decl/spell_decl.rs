@@ -155,6 +155,7 @@ impl WeaveAnalyzer<'_> {
                 false,
                 self.spell_slot_counter,
                 None,
+                None,
                 Visibility::Secret,
             );
             self.spell_slot_counter += 1;
@@ -171,6 +172,7 @@ impl WeaveAnalyzer<'_> {
                 weave.clone(),
                 false,
                 self.spell_slot_counter, // Use continuous slot counter, (lexical scoping doesnt work right here!)
+                None,
                 None,
                 Visibility::Secret,
             );

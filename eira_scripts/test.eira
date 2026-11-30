@@ -1,14 +1,3 @@
-sign A {
-    name: Text
-}
+bind x: Maybe<Num> = 10;
 
-
-bind x = ~A with { name: "boomer" };
-
-attune A {
-    spell boom() {
-        chant "boomed";
-    }
-}
-
-x.boom();
+chant x + 10;

@@ -1,6 +1,6 @@
 use crate::{
     Token,
-    compiler::{WovenExpr, weaves::Weave},
+    compiler::{WovenExpr, symbol_table::SymbolKind, weaves::Weave},
     weave_analyser::{WeaveAnalyzer, WeaveResult},
 };
 
@@ -11,9 +11,6 @@ impl WeaveAnalyzer<'_> {
         name: Token,
     ) -> WeaveResult<WovenExpr> {
         if let Some(symbol) = self.symbol_table.resolve(&name.lexeme).cloned() {
-            //The symbol(variable) has been found
-            self.resolve_n_add_upvalue(&symbol)?;
-
             let weave = &symbol.weave;
 
             if let Some(expected) = expected_weave {
@@ -29,6 +26,23 @@ impl WeaveAnalyzer<'_> {
                     return Ok(WovenExpr::Cursed { span: None });
                 }
             }
+
+            // Propogate and Fold if its a constant
+            if let SymbolKind::Variable {
+                mutable: _,
+                constant: Some(value),
+            } = &*symbol.kind.borrow()
+            {
+                return Ok(WovenExpr::Literal {
+                    value: value.clone(),
+                    token: name,
+                    weave: weave.clone(),
+                });
+            }
+
+            //The symbol(variable) has been found
+            // Add the symbol directly if unfoldable
+            self.resolve_n_add_upvalue(&symbol)?;
 
             let woven = WovenExpr::Variable {
                 name: name,

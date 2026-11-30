@@ -38,6 +38,7 @@ impl WeaveAnalyzer<'_> {
             true,
             self.symbol_table.get_current_scope_size(),
             None,
+            None,
             Visibility::Secret,
         );
 

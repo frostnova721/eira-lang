@@ -1,7 +1,5 @@
 use crate::{
-    Token,
-    compiler::{Expr, WovenExpr, token_type::TokenType, weaves::Weave},
-    weave_analyser::{WeaveAnalyzer, WeaveResult},
+    Token, compiler::{Expr, WovenExpr, token_type::TokenType, weave_analyser::const_folder::fold_unary, weaves::Weave}, weave_analyser::{WeaveAnalyzer, WeaveResult},
 };
 
 impl WeaveAnalyzer<'_> {
@@ -34,7 +32,7 @@ impl WeaveAnalyzer<'_> {
             let weave = expr.weave();
 
             if let Some(expected) = expected_weave {
-                if *expected != weave {
+                if expected.accepts(&weave) {
                     self.error(
                                 &format!(
                                     "The result weave of the unary operation '{}' does not match the expected weave '{}'",
@@ -45,6 +43,14 @@ impl WeaveAnalyzer<'_> {
                             );
                     return Ok(WovenExpr::Cursed { span: None });
                 }
+            }
+
+            if let Some(folded) = fold_unary(&expr, operator.token_type) {
+                return Ok(WovenExpr::Literal {
+                    value: folded,
+                    token: operator,
+                    weave: weave,
+                });
             }
 
             Ok(WovenExpr::Unary {

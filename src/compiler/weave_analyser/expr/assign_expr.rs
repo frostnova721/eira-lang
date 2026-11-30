@@ -9,7 +9,7 @@ impl WeaveAnalyzer<'_> {
     ) -> crate::weave_analyser::WeaveResult<WovenExpr> {
         if let Some(resolved) = self.symbol_table.resolve(&name.lexeme).cloned() {
                     match *resolved.kind.borrow() {
-                        SymbolKind::Variable { mutable } => {
+                        SymbolKind::Variable { mutable, constant: _ } => {
                             if !mutable {
                                 self.error(
                             "Tried to reassign a value to a 'bind'. Binds cannot be reassigned!",

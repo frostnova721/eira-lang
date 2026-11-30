@@ -1,12 +1,9 @@
 use std::rc::Rc;
 
 use crate::{
-    Token,
-    compiler::{
-        Expr, ast::decl::WovenDecl, parser::types::ParsedWeave, symbol_table::Symbol,
-        types::Visibility, weaves::Weave,
-    },
-    weave_analyser::{Realm, WeaveAnalyzer, WeaveError, WeaveResult},
+    Token, compiler::{
+        Expr, WovenExpr, ast::decl::WovenDecl, parser::types::ParsedWeave, symbol_table::Symbol, types::Visibility, weaves::Weave,
+    }, weave_analyser::{Realm, WeaveAnalyzer, WeaveError, WeaveResult},
 };
 
 impl WeaveAnalyzer<'_> {
@@ -116,6 +113,13 @@ impl WeaveAnalyzer<'_> {
             expr_weave?
         };
 
+        let constant = match &w_initializer {
+            Some(WovenExpr::Literal { value, weave,.. }) if !mutable && *weave == weave_for_symbol => {
+                Some(value.clone())
+            },
+            _ => None,
+        };
+
         let s = self
             .symbol_table
             .define_variable(
@@ -124,6 +128,7 @@ impl WeaveAnalyzer<'_> {
                 mutable,
                 slot,
                 parent,
+                constant,
                 visibility,
             )
             .unwrap();

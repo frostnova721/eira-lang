@@ -26,7 +26,7 @@ impl WeaveAnalyzer<'_> {
 
         match w_target.symbol() {
             Some(symbol) => match *symbol.kind.borrow() {
-                SymbolKind::Variable { mutable } if !mutable => {
+                SymbolKind::Variable { mutable, .. } if !mutable => {
                     self.error("Cannot perform vanish for a bind-ed variable.", token);
                     return Ok(WovenStmt::Cursed { span: None });
                 }

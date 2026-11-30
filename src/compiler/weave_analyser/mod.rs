@@ -7,6 +7,7 @@ pub mod expr;
 pub mod stmt;
 pub mod weave_analyser;
 pub mod control_flow;
+mod const_folder;
 
 pub struct WeaveAnalyzerContext {
     // The path of the source file being analyzed
