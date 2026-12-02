@@ -105,4 +105,11 @@ impl VaultObject {
     pub fn values(&self) -> Vec<Value> {
         self.entries.borrow().values().cloned().collect()
     }
+    pub fn entries(&self) -> Vec<(Value, Value)> {
+        self.entries
+            .borrow()
+            .iter()
+            .map(|(key, value)| (key.to_value(), value.clone()))
+            .collect()
+    }
 }

@@ -84,7 +84,7 @@ impl Compiler {
             print_woven_ast(&woven_ast, self.options.print_woven_ast.unwrap());
         }
 
-        if !self.options.no_warnings {
+        if !self.options.no_warnings && self.augury.has_omens() {
             eprintln!("{}", self.augury.list_omens().join("\n"));
         }
 

@@ -2,6 +2,7 @@
 pub mod instruction_macro;
 
 pub mod error;
+pub mod host_value;
 pub mod reactor;
 pub mod vm;
 

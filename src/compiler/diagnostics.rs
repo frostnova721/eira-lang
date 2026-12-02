@@ -41,6 +41,10 @@ impl Augury {
         !self.curses.is_empty()
     }
 
+    pub fn has_omens(&self) -> bool {
+        !self.omens.is_empty()
+    }
+
     pub fn forsee_curse(
         &mut self,
         source: SourceLocation,

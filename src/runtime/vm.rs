@@ -10,6 +10,7 @@ use crate::{
     runtime::{
         OpCode,
         error::{RuntimeError, RuntimeLocation, TraceFrame},
+        host_value::{SignLayouts, from_host},
         reactor::Reactor,
     },
     values::{
@@ -141,6 +142,8 @@ pub struct EiraVM {
     ready: VecDeque<Task>,
     parked: HashMap<TaskId, Task>,
     pub reactor: Reactor,
+    /// Signs the host may build values of, by name.
+    pub host_signs: SignLayouts,
 }
 
 impl EiraVM {
@@ -155,6 +158,7 @@ impl EiraVM {
             ready: VecDeque::new(),
             parked: HashMap::new(),
             reactor: Reactor::new(),
+            host_signs: SignLayouts::new(),
         };
 
         let closure = ClosureObject {
@@ -299,10 +303,14 @@ impl EiraVM {
             }
 
             while self.ready.is_empty() && self.reactor.has_pending() {
-                let Some((promise, result)) = self.reactor.wait() else {
+                let Some(finished) = self.reactor.wait() else {
                     break;
                 };
-                self.settle_promise(&promise, result);
+                let result = match finished.result {
+                    Ok(value) => from_host(value, &finished.weave, &self.host_signs, "result"),
+                    Err(message) => Err(message),
+                };
+                self.settle_promise(&finished.promise, result);
             }
 
             let Some(task) = self.ready.pop_front() else {

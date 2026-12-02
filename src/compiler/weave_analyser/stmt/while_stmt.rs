@@ -24,14 +24,6 @@ impl WeaveAnalyzer<'_> {
             return Ok(WovenStmt::Cursed { span: None });
         }
 
-        if let WovenExpr::Literal {
-            value: Value::Bool(false),
-            ..
-        } = w_condition
-        {
-            return Ok(WovenStmt::Block { statements: vec![] });
-        }
-
         // enter loop scope (for sever, flow purposes)
         self.loop_depth += 1;
 

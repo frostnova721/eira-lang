@@ -1,40 +1,38 @@
 use std::{
     collections::HashMap,
     panic::{self, AssertUnwindSafe},
-    rc::Rc,
     sync::mpsc::{self, Receiver, Sender},
     thread,
 };
 
-use crate::values::{
-    Value,
-    promise::{PromiseRef, new_promise},
+use crate::{
+    compiler::weaves::Weave,
+    runtime::host_value::HostValue,
+    values::{
+        Value,
+        promise::{PromiseRef, new_promise},
+    },
 };
 
-/// Plain data a worker thread can send back. `Value` is not thread safe.
-pub enum HostData {
-    Num(f64),
-    Text(String),
-    Empty,
+type WorkResult = (u64, Result<HostValue, String>);
+
+struct PendingWork {
+    promise: PromiseRef,
+    weave: Weave,
 }
 
-impl HostData {
-    fn into_value(self) -> Value {
-        match self {
-            HostData::Num(n) => Value::Number(n),
-            HostData::Text(s) => Value::String(Rc::new(s)),
-            HostData::Empty => Value::Emptiness,
-        }
-    }
+/// A finished piece of work, waiting to be converted into the weave its promise expects.
+pub struct FinishedWork {
+    pub promise: PromiseRef,
+    pub result: Result<HostValue, String>,
+    pub weave: Weave,
 }
-
-type WorkResult = (u64, Result<HostData, String>);
 
 /// Runs native work on worker threads and hands the results back to the VM.
 pub struct Reactor {
     sender: Sender<WorkResult>,
     receiver: Receiver<WorkResult>,
-    pending: HashMap<u64, PromiseRef>,
+    pending: HashMap<u64, PendingWork>,
     next_id: u64,
 }
 
@@ -49,16 +47,23 @@ impl Reactor {
         }
     }
 
-    /// Starts `work` on a worker thread and returns a promise for its result.
-    pub fn spawn<F>(&mut self, work: F) -> Value
+    /// Starts `work` on a worker thread and returns a promise for its result,
+    /// which will be converted to `weave` when it arrives.
+    pub fn spawn<F>(&mut self, weave: Weave, work: F) -> Value
     where
-        F: FnOnce() -> Result<HostData, String> + Send + 'static,
+        F: FnOnce() -> Result<HostValue, String> + Send + 'static,
     {
         let id = self.next_id;
         self.next_id += 1;
 
         let promise = new_promise();
-        self.pending.insert(id, promise.clone());
+        self.pending.insert(
+            id,
+            PendingWork {
+                promise: promise.clone(),
+                weave,
+            },
+        );
 
         let sender = self.sender.clone();
         thread::spawn(move || {
@@ -74,11 +79,15 @@ impl Reactor {
         !self.pending.is_empty()
     }
 
-    /// Blocks until a piece of work finishes, returning its promise and result.
-    pub fn wait(&mut self) -> Option<(PromiseRef, Result<Value, String>)> {
+    /// Blocks until a piece of work finishes.
+    pub fn wait(&mut self) -> Option<FinishedWork> {
         let (id, result) = self.receiver.recv().ok()?;
-        let promise = self.pending.remove(&id)?;
-        Some((promise, result.map(HostData::into_value)))
+        let pending = self.pending.remove(&id)?;
+        Some(FinishedWork {
+            promise: pending.promise,
+            result,
+            weave: pending.weave,
+        })
     }
 
     pub fn clear(&mut self) {

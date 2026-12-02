@@ -1,7 +1,7 @@
 use std::{thread, time::Duration};
 
 use crate::compiler::{reagents::WovenReagent, weaves::Weave};
-use crate::runtime::reactor::HostData;
+use crate::runtime::host_value::HostValue;
 use crate::values::spell::SpellInfo;
 use crate::{EiraVM, Value};
 
@@ -30,8 +30,8 @@ pub fn slumber_handler(vm: &mut EiraVM, arg_start_idx: usize, _argc: usize) -> R
     }
 
     let duration = Duration::from_secs_f64(ms / 1000.0);
-    Ok(vm.reactor.spawn(move || {
+    Ok(vm.reactor.spawn(Weave::Empty, move || {
         thread::sleep(duration);
-        Ok(HostData::Empty)
+        Ok(HostValue::Empty)
     }))
 }
