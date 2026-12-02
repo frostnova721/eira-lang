@@ -18,6 +18,7 @@ pub const VAULT_METHODS: &[NativeMethodDef] = &[
                 release_weave: Weave::Num,
                 upvalues: vec![],
                 is_long: false,
+                host_name: None,
             })
         },
         handler: |vm, start, argc| {
@@ -46,6 +47,7 @@ pub const VAULT_METHODS: &[NativeMethodDef] = &[
                 release_weave: Weave::Truth,
                 upvalues: vec![],
                 is_long: false,
+                host_name: None,
             })
         },
         handler: |vm, start, argc| {
@@ -74,6 +76,7 @@ pub const VAULT_METHODS: &[NativeMethodDef] = &[
                 release_weave: Weave::Maybe(value.clone()),
                 upvalues: vec![],
                 is_long: false,
+                host_name: None,
             })
         },
         handler: |vm, start, argc| {
@@ -102,6 +105,7 @@ pub const VAULT_METHODS: &[NativeMethodDef] = &[
                 release_weave: Weave::Maybe(value.clone()),
                 upvalues: vec![],
                 is_long: false,
+                host_name: None,
             })
         },
         handler: |vm, start, argc| {
@@ -131,6 +135,7 @@ pub const VAULT_METHODS: &[NativeMethodDef] = &[
                 release_weave: Weave::Empty,
                 upvalues: vec![],
                 is_long: false,
+                host_name: None,
             })
         },
         handler: |vm, start, argc| {
@@ -157,6 +162,7 @@ pub const VAULT_METHODS: &[NativeMethodDef] = &[
                 release_weave: Weave::Empty,
                 upvalues: vec![],
                 is_long: false,
+                host_name: None,
             })
         },
         handler: |vm, start, argc| {
@@ -183,6 +189,7 @@ pub const VAULT_METHODS: &[NativeMethodDef] = &[
                 release_weave: Weave::Deck(key.clone(), None),
                 upvalues: vec![],
                 is_long: false,
+                host_name: None,
             })
         },
         handler: |vm, start, argc| {
@@ -208,6 +215,7 @@ pub const VAULT_METHODS: &[NativeMethodDef] = &[
                 release_weave: Weave::Deck(value.clone(), None),
                 upvalues: vec![],
                 is_long: false,
+                host_name: None,
             })
         },
         handler: |vm, start, argc| {

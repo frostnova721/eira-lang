@@ -28,6 +28,8 @@ pub enum Decl {
         visibility: Option<Visibility>,
         attuned_to: Option<Token>,
         is_long: bool,
+        /// Declared without a body; the host provides it.
+        is_ethereal: bool,
     },
 
     Sign {

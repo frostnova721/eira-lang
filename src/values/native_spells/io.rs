@@ -25,6 +25,7 @@ pub fn listen_info() -> SpellInfo {
         release_weave: Weave::Text,
         upvalues: vec![],
         is_long: false,
+        host_name: None,
     }
 }
 
@@ -41,6 +42,7 @@ pub fn ask_info() -> SpellInfo {
         release_weave: Weave::Text,
         upvalues: vec![],
         is_long: false,
+        host_name: None,
     }
 }
 

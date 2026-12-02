@@ -35,6 +35,16 @@ impl HostValue {
     }
 }
 
+/// An ethereal spell a program casts, which the host must provide.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HostImport {
+    /// Full name, like `provins.network.get`
+    pub name: String,
+    pub reagents: Vec<Weave>,
+    /// A `Promise<T>` release makes the spell async.
+    pub release: Weave,
+}
+
 /// What the runtime needs to build a sign from a host map.
 pub struct SignLayout {
     pub schema: Rc<SignSchema>,

@@ -195,6 +195,7 @@ impl Parser {
                 TokenType::Tome => return,
                 TokenType::Spell => return,
                 TokenType::Long => return,
+                TokenType::Ethereal => return,
                 TokenType::Mark => return,
                 TokenType::Bind => return,
                 TokenType::Seal => return,
@@ -235,10 +236,13 @@ impl Parser {
         } else if self.match_token(TokenType::Bind) {
             res = self.variable_declaration(false, visisibility);
         } else if self.match_token(TokenType::Spell) {
-            res = self.spell_declaration(None, visisibility, false);
+            res = self.spell_declaration(None, visisibility, false, false);
         } else if self.match_token(TokenType::Long) {
             self.consume(TokenType::Spell, "Expected 'spell' after 'long'.");
-            res = self.spell_declaration(None, visisibility, true);
+            res = self.spell_declaration(None, visisibility, true, false);
+        } else if self.match_token(TokenType::Ethereal) {
+            self.consume(TokenType::Spell, "Expected 'spell' after 'ethereal'.");
+            res = self.spell_declaration(None, visisibility, false, true);
         } else if self.match_token(TokenType::Sign) {
             res = self.sign_declaration(visisibility);
         } else if self.match_token(TokenType::Attune) {

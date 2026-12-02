@@ -224,4 +224,7 @@ define_instructions! {
 
     // Waits for the promise in [promise] and stores its value in [dest]
     Bide(46, 3) { dest: u8, promise: u8 },
+
+    // Casts the ethereal spell at [import] in the host import table
+    HostCast(47, 6) { dest: u8, import: u16, reg_start: u8, args_count: u8 },
 }

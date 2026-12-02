@@ -14,11 +14,11 @@ use crate::{
         weaves::Weave,
     },
     print_byte_code, print_instructions,
-    runtime::Instruction,
+    runtime::{Instruction, host_value::HostImport},
     values::{
         Value,
         native_spell::NativeSpell,
-        spell::{ClosureObject, LineEntry, LineTable, SpellObject},
+        spell::{ClosureObject, LineEntry, LineTable, SpellInfo, SpellObject},
     },
 };
 
@@ -68,6 +68,9 @@ pub struct CodeGen {
     /// (instruction index, location) pairs for the instructions being generated.
     loc_marks: Vec<(usize, Loc)>,
     module_lines: LineTable,
+
+    /// Ethereal spells cast by the program, in the order first cast.
+    host_imports: Vec<HostImport>,
 }
 
 impl CodeGen {
@@ -87,6 +90,7 @@ impl CodeGen {
             current_loc: None,
             loc_marks: vec![],
             module_lines: LineTable::default(),
+            host_imports: vec![],
             print_instructions,
             print_bytecode,
         }
@@ -157,6 +161,10 @@ impl CodeGen {
 
     pub fn get_line_table(&self) -> LineTable {
         self.module_lines.clone()
+    }
+
+    pub fn get_host_imports(&self) -> Vec<HostImport> {
+        self.host_imports.clone()
     }
 
     //--------------- Interface/ Public fns ---------------
@@ -797,6 +805,81 @@ impl CodeGen {
         Ok(self.get_last_allocated_register())
     }
 
+    fn gen_host_cast_instruction(
+        &mut self,
+        reagents: Vec<WovenExpr>,
+        spell_info: SpellInfo,
+    ) -> GenResult<u8> {
+        let import = self.host_import_index(&spell_info)?;
+        let dest = self.get_next_register()?;
+
+        let mut reagent_regs: Vec<u8> = vec![];
+        for reagent in reagents {
+            reagent_regs.push(self.gen_from_expr(reagent)?);
+        }
+        let args_count = reagent_regs.len() as u8;
+        let reg_start = self.reagents_in_a_row(reagent_regs)?;
+
+        self.instructions.push(Instruction::HostCast {
+            dest,
+            import,
+            reg_start,
+            args_count,
+        });
+        Ok(dest)
+    }
+
+    /// The index of an ethereal spell in the host import table, adding it on first cast.
+    fn host_import_index(&mut self, spell_info: &SpellInfo) -> GenResult<u16> {
+        let Some(name) = &spell_info.host_name else {
+            return self.error(&format!("'{}' is not an ethereal spell.", spell_info.name));
+        };
+
+        if let Some(index) = self.host_imports.iter().position(|import| &import.name == name) {
+            return Ok(index as u16);
+        }
+
+        if self.host_imports.len() >= u16::MAX as usize {
+            return self.error("Too many ethereal spells are cast in one program.");
+        }
+
+        self.host_imports.push(HostImport {
+            name: name.clone(),
+            reagents: spell_info.reagents.iter().map(|r| r.weave.clone()).collect(),
+            release: spell_info.release_weave.clone(),
+        });
+        Ok((self.host_imports.len() - 1) as u16)
+    }
+
+    /// Returns the first of a run of consecutive registers holding `regs`,
+    /// moving them into fresh registers when they are not already in a row.
+    fn reagents_in_a_row(&mut self, regs: Vec<u8>) -> GenResult<u8> {
+        if regs.is_empty() {
+            return Ok(self.register_index);
+        }
+
+        let mut in_a_row = true;
+        for pair in regs.windows(2) {
+            if pair[1] != pair[0].saturating_add(1) {
+                in_a_row = false;
+                break;
+            }
+        }
+        if in_a_row {
+            return Ok(regs[0]);
+        }
+
+        let start = self.register_index;
+        for src in regs {
+            let dest = self.get_next_register()?;
+            self.instructions.push(Instruction::Move {
+                dest,
+                source: src as u16,
+            });
+        }
+        Ok(start)
+    }
+
     fn gen_native_cast_instruction(
         &mut self,
         reagents: Vec<WovenExpr>,
@@ -1120,6 +1203,10 @@ impl CodeGen {
         _weave: Weave,
         spell_symbol: Symbol,
     ) -> GenResult<u8> {
+        if let Some(spell_info) = ethereal_spell_info(&spell_symbol) {
+            return self.gen_host_cast_instruction(reagents, spell_info);
+        }
+
         let spell_reg = self.gen_variable_instruction(&spell_symbol)?;
         // Evaluate reagents and capture their result registers in order
         let mut reagent_regs: Vec<u8> = Vec::with_capacity(reagents.len());
@@ -1173,6 +1260,11 @@ impl CodeGen {
         body: WovenStmt,
         spell_symbol: Symbol,
     ) -> GenResult<u8> {
+        // An ethereal spell has no body to compile; casting it emits HostCast.
+        if ethereal_spell_info(&spell_symbol).is_some() {
+            return Ok(self.register_index);
+        }
+
         // Save current state before entering spell compilation context
         let saved_reg_idx = self.register_index;
         let mut spell_instructions = Vec::new();
@@ -1476,6 +1568,13 @@ impl CodeGen {
     }
 
     fn gen_variable_instruction(&mut self, symbol: &Symbol) -> GenResult<u8> {
+        if ethereal_spell_info(symbol).is_some() {
+            return self.error(&format!(
+                "The ethereal spell '{}' can only be cast, not used as a value.",
+                symbol.name
+            ));
+        }
+
         if symbol.depth > 0 {
             Ok(self.local_register(symbol.depth, symbol.slot_idx))
         } else {
@@ -1690,5 +1789,15 @@ impl CodeGen {
             }
         }
         Ok(self.get_last_allocated_register())
+    }
+}
+
+/// The spell info of `symbol` when it names an ethereal spell.
+fn ethereal_spell_info(symbol: &Symbol) -> Option<SpellInfo> {
+    let spell_info = symbol.kind.borrow().get_spell_info()?;
+    if spell_info.host_name.is_some() {
+        Some(spell_info)
+    } else {
+        None
     }
 }

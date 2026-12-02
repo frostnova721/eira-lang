@@ -12,6 +12,7 @@ pub fn slumber_info() -> SpellInfo {
         release_weave: Weave::Promise(Box::new(Weave::Empty)),
         upvalues: vec![],
         is_long: false,
+        host_name: None,
     }
 }
 

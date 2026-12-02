@@ -20,6 +20,7 @@ impl Parser {
         attuned_to: Option<Token>,
         visibility: Option<Visibility>,
         is_long: bool,
+        is_ethereal: bool,
     ) -> ParseResult<Decl> {
         self.consume(TokenType::Identifier, "Expected a variable name!");
         let name = self.previous.clone();
@@ -59,8 +60,18 @@ impl Parser {
             weave_name = None;
         }
 
-        self.consume(TokenType::BraceLeft, "Expected spell's working block!");
-        let working = self.block()?;
+        // An ethereal spell has no body: the host provides it.
+        let working = if is_ethereal {
+            self.consume(
+                TokenType::SemiColon,
+                "An ethereal spell has no body. End its declaration with ';'.",
+            );
+            Stmt::Block { statements: vec![] }
+        } else {
+            self.consume(TokenType::BraceLeft, "Expected spell's working block!");
+            self.block()?
+        };
+
         Ok(Decl::Spell {
             name: name.clone(),
             reagents: params,
@@ -69,6 +80,7 @@ impl Parser {
             visibility,
             attuned_to,
             is_long,
+            is_ethereal,
         })
     }
 
@@ -176,6 +188,11 @@ impl Parser {
                 None
             };
 
+            if self.check(TokenType::Ethereal) {
+                self.throw_error_at_current("Ethereal spells cannot be attuned to a sign.");
+                break;
+            }
+
             if visisibility.is_none()
                 && !self.check(TokenType::Spell)
                 && !self.check(TokenType::Long)
@@ -188,7 +205,7 @@ impl Parser {
             let is_long = self.match_token(TokenType::Long);
             if self.match_token(TokenType::Spell) {
                 spells.push(Box::new(Stmt::Declaration(Box::new(
-                    self.spell_declaration(Some(sign.clone()), visisibility, is_long)?,
+                    self.spell_declaration(Some(sign.clone()), visisibility, is_long, false)?,
                 ))));
             } else {
                 // println!("Hit else in attune! Current token: {:?}", self.current.token_type);

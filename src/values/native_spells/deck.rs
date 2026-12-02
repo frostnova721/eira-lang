@@ -21,6 +21,7 @@ pub const DECK_METHODS: &[NativeMethodDef] = &[
                 release_weave: Weave::Empty,
                 upvalues: vec![],
                 is_long: false,
+                host_name: None,
             })
         },
         handler: |vm, arg_start_idx, _argc| {
@@ -50,6 +51,7 @@ pub const DECK_METHODS: &[NativeMethodDef] = &[
                 release_weave: Weave::Num,
                 upvalues: vec![],
                 is_long: false,
+                host_name: None,
             })
         },
         handler: |vm, arg_start_idx, _argc| {
@@ -69,6 +71,7 @@ pub const DECK_METHODS: &[NativeMethodDef] = &[
                 release_weave: Weave::Num,
                 upvalues: vec![],
                 is_long: false,
+                host_name: None,
             })
         },
         handler: |vm, arg_start_idx, _argc| {
@@ -92,6 +95,7 @@ pub const DECK_METHODS: &[NativeMethodDef] = &[
                 release_weave: Weave::Maybe(inner),
                 upvalues: vec![],
                 is_long: false,
+                host_name: None,
             })
         },
         handler: |vm, arg_start_idx, _argc| {
@@ -111,6 +115,7 @@ pub const DECK_METHODS: &[NativeMethodDef] = &[
                 release_weave: Weave::Empty,
                 upvalues: vec![],
                 is_long: false,
+                host_name: None,
             })
         },
         handler: |vm, arg_start_idx, _argc| {
@@ -131,6 +136,7 @@ pub const DECK_METHODS: &[NativeMethodDef] = &[
                 release_weave: Weave::Truth,
                 upvalues: vec![],
                 is_long: false,
+                host_name: None,
             })
         },
         handler: |vm, arg_start_idx, _argc| {
@@ -154,6 +160,7 @@ pub const DECK_METHODS: &[NativeMethodDef] = &[
                 release_weave: Weave::Maybe(inner),
                 upvalues: vec![],
                 is_long: false,
+                host_name: None,
             })
         },
         handler: |vm, arg_start_idx, _argc| {
@@ -177,6 +184,7 @@ pub const DECK_METHODS: &[NativeMethodDef] = &[
                 release_weave: Weave::Maybe(inner),
                 upvalues: vec![],
                 is_long: false,
+                host_name: None,
             })
         },
         handler: |vm, arg_start_idx, _argc| {
@@ -196,6 +204,7 @@ pub const DECK_METHODS: &[NativeMethodDef] = &[
                 release_weave: Weave::Empty,
                 upvalues: vec![],
                 is_long: false,
+                host_name: None,
             })
         },
         handler: |vm, arg_start_idx, _argc| {

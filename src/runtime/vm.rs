@@ -10,7 +10,7 @@ use crate::{
     runtime::{
         OpCode,
         error::{RuntimeError, RuntimeLocation, TraceFrame},
-        host_value::{SignLayouts, from_host},
+        host_value::{HostImport, SignLayouts, from_host},
         reactor::Reactor,
     },
     values::{
@@ -144,6 +144,8 @@ pub struct EiraVM {
     pub reactor: Reactor,
     /// Signs the host may build values of, by name.
     pub host_signs: SignLayouts,
+    /// Ethereal spells the program casts, by `HostCast` index.
+    host_imports: Vec<HostImport>,
 }
 
 impl EiraVM {
@@ -159,6 +161,7 @@ impl EiraVM {
             parked: HashMap::new(),
             reactor: Reactor::new(),
             host_signs: SignLayouts::new(),
+            host_imports: compiled_code.host_imports,
         };
 
         let closure = ClosureObject {
@@ -1095,6 +1098,23 @@ impl EiraVM {
                         // End of iteration
                         None => frame!().ip += jump_offset as usize,
                     }
+                }
+
+                OpCode::HostCast => {
+                    let _dest = frame!().read_byte();
+                    let import = frame!().read_u16() as usize;
+                    let _reg_start = frame!().read_byte();
+                    let _args_count = frame!().read_byte();
+
+                    let Some(host_import) = self.host_imports.get(import) else {
+                        fail!("HostCast refers to a missing import. This is a compiler bug, please report it.");
+                    };
+                    // The host registry is not wired in yet, so nothing can answer.
+                    let msg = format!(
+                        "The ethereal spell '{}' is not provided by this host.",
+                        host_import.name
+                    );
+                    fail!("{}", msg);
                 }
 
                 OpCode::Bide => {

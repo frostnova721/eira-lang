@@ -44,6 +44,8 @@ pub struct WeaveAnalyzer<'a> {
     pub(super) current_realm: Realm, // track the realm (scope type) the analyzer is in!
     pub(super) spell_stack: Vec<String>, // track the current spell name
     pub(super) in_long_spell: bool,
+    /// Dotted path of the scroll being analyzed, like `provins.network`. Empty for the main scroll.
+    pub(super) scroll_path: String,
 
     pub(super) current_upvalues: Vec<UpValue>, // upvalue for currently resolving spell
     pub(super) spell_base_depth: usize, // depth where current spell body starts (parameters live here)
@@ -62,6 +64,7 @@ impl<'a> WeaveAnalyzer<'a> {
             current_realm: Realm::Genesis,
             spell_stack: vec![],
             in_long_spell: false,
+            scroll_path: String::new(),
             current_upvalues: vec![],
             spell_base_depth: 0,
             spell_slot_counter: 0,
@@ -213,6 +216,7 @@ impl<'a> WeaveAnalyzer<'a> {
                 attuned_to,
                 visibility,
                 is_long,
+                is_ethereal,
             } => self.analyze_spell(
                 name,
                 reagents,
@@ -221,6 +225,7 @@ impl<'a> WeaveAnalyzer<'a> {
                 attuned_to,
                 body,
                 is_long,
+                is_ethereal,
             ),
             Decl::Sign {
                 name,

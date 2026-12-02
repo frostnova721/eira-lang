@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use crate::{
     CodeGen, Parser, Value, assembler::Assembler, compiler::{
         diagnostics::{Augury, CompilationPhase, SourceLocation}, scanner::{Scanner, Token}, scroll_reader::ScrollReader, weave_analyser::WeaveAnalyzerContext,
-    }, print_ast, print_byte_code, print_woven_ast, project::config::Project, runtime::Instruction, values::spell::LineTable, weave_analyser::WeaveAnalyzer,
+    }, print_ast, print_byte_code, print_woven_ast, project::config::Project, runtime::{Instruction, host_value::HostImport}, values::spell::LineTable, weave_analyser::WeaveAnalyzer,
 };
 
 type Result<T> = std::result::Result<T, CompileError>;
@@ -38,6 +38,8 @@ pub struct CompiledCode {
     pub constants: Vec<Value>,
     /// Source locations for the top-level bytecode.
     pub lines: LineTable,
+    /// Ethereal spells the program casts; `HostCast` refers to them by index.
+    pub host_imports: Vec<HostImport>,
 }
 
 pub enum CompileState {
@@ -208,6 +210,7 @@ impl Compiler {
                 instructions,
                 constants: cg.get_constants(),
                 lines: cg.get_line_table(),
+                host_imports: cg.get_host_imports(),
             }),
         }
     }

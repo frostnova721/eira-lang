@@ -34,6 +34,8 @@ pub enum TokenType {
     Manifests, // returns bool value on the presence of a value in Maybe<T>
     Long,      // async spell
     Bide,      // await a promise
+    
+    Ethereal, // spell declared in Eira, implemented by the host
 
     // Connector words
     With, // used in casting

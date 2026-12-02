@@ -26,7 +26,22 @@ impl WeaveAnalyzer<'_> {
         attuned_to: Option<Token>,
         body: Box<Stmt>,
         is_long: bool,
+        is_ethereal: bool,
     ) -> WeaveResult<WovenDecl> {
+        if is_ethereal && self.symbol_table.get_depth() != 0 {
+            self.error(
+                "Ethereal spells can only be declared at the top level of a scroll.",
+                name,
+            );
+            return Ok(WovenDecl::Cursed { span: None });
+        }
+
+        let host_name = if is_ethereal {
+            Some(self.host_name_for(&name.lexeme))
+        } else {
+            None
+        };
+
         // allow spell shadowing from outer scopes
         let existing = self.symbol_table.resolve_in_current_scope(&name.lexeme);
         if existing.is_some() {
@@ -47,10 +62,29 @@ impl WeaveAnalyzer<'_> {
         let slot = self.symbol_table.get_current_scope_size();
 
         // get the ret type (weave ofcourse)
+        let ret_token = return_weave.as_ref().map(|rw| rw.base.clone());
         let ret_weave = match return_weave {
             Some(rw) => self.analyze_parsed_weave(rw)?,
             None => Weave::Empty,
         };
+
+        if is_ethereal {
+            // A Promise is allowed only as the outermost release weave: it makes the spell async.
+            let crossing = match &ret_weave {
+                Weave::Promise(inner) => inner.as_ref(),
+                other => other,
+            };
+            if !crosses_to_host(crossing) {
+                self.error(
+                    &format!(
+                        "The weave '{}' cannot be released by an ethereal spell.",
+                        ret_weave.get_name()
+                    ),
+                    ret_token.unwrap_or(name.clone()),
+                );
+                return Ok(WovenDecl::Cursed { span: None });
+            }
+        }
 
         // define the spell
         // Create SpellWeave<ReturnWeave> for the spell's symbol
@@ -76,6 +110,7 @@ impl WeaveAnalyzer<'_> {
                     release_weave: ret_weave.clone(),
                     upvalues: vec![],
                     is_long,
+                    host_name: host_name.clone(),
                 },
                 slot,
                 None,
@@ -166,7 +201,18 @@ impl WeaveAnalyzer<'_> {
         }
 
         for r in reagents {
+            let weave_token = r.weave.base.clone();
             let weave = self.analyze_parsed_weave(r.weave)?;
+            if is_ethereal && !crosses_to_host(&weave) {
+                self.error(
+                    &format!(
+                        "The weave '{}' cannot be passed to an ethereal spell.",
+                        weave.get_name()
+                    ),
+                    weave_token,
+                );
+                return Ok(WovenDecl::Cursed { span: None });
+            }
             self.symbol_table.define_variable(
                 r.name.lexeme.clone(),
                 weave.clone(),
@@ -189,6 +235,7 @@ impl WeaveAnalyzer<'_> {
             release_weave: ret_weave.clone(),
             upvalues: vec![],
             is_long,
+            host_name: host_name.clone(),
         }));
 
         self.symbol_table.modify_symbol(stub_symbol);
@@ -249,7 +296,8 @@ impl WeaveAnalyzer<'_> {
         // Restore base_depth
         self.spell_base_depth = saved_spell_base_depth;
 
-        if ret_weave != Weave::Empty && exits(&woven_body).fallthrough {
+        // An ethereal spell has no body to check: the host releases its value.
+        if !is_ethereal && ret_weave != Weave::Empty && exits(&woven_body).fallthrough {
             self.error(
                 &format!(
                     "The spell '{}' can reach its end without releasing a '{}' weave.",
@@ -272,6 +320,7 @@ impl WeaveAnalyzer<'_> {
                     release_weave: ret_weave,
                     upvalues: captured_vals,
                     is_long,
+                    host_name,
                 },
                 slot,
                 None,
@@ -285,5 +334,27 @@ impl WeaveAnalyzer<'_> {
             body: Box::new(woven_body),
             spell_symbol: symbol,
         })
+    }
+
+    /// The name the host provides an ethereal spell under: the scroll's tether path,
+    /// then the spell's name. Spells in the main scroll use their bare name.
+    pub(crate) fn host_name_for(&self, spell: &str) -> String {
+        if self.scroll_path.is_empty() {
+            spell.to_string()
+        } else {
+            format!("{}.{}", self.scroll_path, spell)
+        }
+    }
+}
+
+/// Whether values of `weave` can be passed between Eira and a host.
+fn crosses_to_host(weave: &Weave) -> bool {
+    match weave {
+        Weave::Num | Weave::Text | Weave::Truth | Weave::Empty | Weave::Sign(_) | Weave::Cursed => {
+            true
+        }
+        Weave::Deck(inner, _) | Weave::Maybe(inner) => crosses_to_host(inner),
+        Weave::Vault(key, value, _) => crosses_to_host(key) && crosses_to_host(value),
+        Weave::Spell { .. } | Weave::Promise(_) | Weave::Module(_) | Weave::Range => false,
     }
 }

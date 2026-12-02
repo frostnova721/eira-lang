@@ -171,6 +171,12 @@ impl WeaveAnalyzer<'_> {
         };
 
         let mut analyzer = WeaveAnalyzer::new(self.context, self.augury);
+        analyzer.scroll_path = if is_path {
+            // "sdk/network.eira" names its ethereal spells "sdk.network.<spell>"
+            path.trim_end_matches(".eira").replace(['/', '\\'], ".")
+        } else {
+            path.clone()
+        };
 
         let w_ast = match analyzer.analyze(ast) {
             Ok(w) => w,

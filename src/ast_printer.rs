@@ -73,7 +73,7 @@ impl AstPrinter {
                     self.print_expr(&Self::next_prefix(prefix, is_last), init, true);
                 }
             },
-            Decl::Spell { name, reagents, body, return_weave, visibility, attuned_to, is_long } => {
+            Decl::Spell { name, reagents, body, return_weave, visibility, attuned_to, is_long, is_ethereal } => {
                 let ret_str = if let Some(rw) = return_weave {
                     format!(" -> {}", rw.base.lexeme)
                 } else {
@@ -97,7 +97,7 @@ impl AstPrinter {
                     &format!(
                         "Spell: {}{}{}{}{}",
                         vis_str,
-                        if *is_long { "long " } else { "" },
+                        if *is_long { "long " } else if *is_ethereal { "ethereal " } else { "" },
                         name.lexeme,
                         ret_str,
                         att_str

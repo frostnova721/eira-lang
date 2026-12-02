@@ -9,6 +9,7 @@ pub fn parse_num_info() -> SpellInfo {
         release_weave: Weave::Num,
         upvalues: vec![],
         is_long: false,
+        host_name: None,
     }
 }
 
@@ -42,6 +43,7 @@ pub fn floor_info() -> SpellInfo {
         release_weave: Weave::Num,
         upvalues: vec![],
         is_long: false,
+        host_name: None,
     }
 }
 
@@ -62,6 +64,7 @@ pub fn ceil_info() -> SpellInfo {
         release_weave: Weave::Num,
         upvalues: vec![],
         is_long: false,
+        host_name: None,
     }
 }
 

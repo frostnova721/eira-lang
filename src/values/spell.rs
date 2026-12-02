@@ -71,6 +71,9 @@ pub struct SpellInfo {
 
     /// Whether this is a long spell (casting it releases a `Promise`)
     pub is_long: bool,
+
+    /// For an ethereal spell, the full name the host provides it under
+    pub host_name: Option<String>,
 }
 
 impl SpellInfo {

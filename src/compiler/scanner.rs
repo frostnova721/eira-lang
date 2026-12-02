@@ -510,6 +510,7 @@ fn identifier_type(ident: &str) -> TokenType {
         "cast" => TokenType::Cast,
         "chant" => TokenType::Chant,
         "ego" => TokenType::Ego,
+        "ethereal" => TokenType::Ethereal,
         "divert" => TokenType::Divert,
         "false" => TokenType::False,
         "fate" => TokenType::Fate,
