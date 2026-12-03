@@ -1,4 +1,5 @@
 use crate::compiler::{
+    qualified_name::QualifiedName,
     strand::{
         ADDITIVE_STRAND, CALLABLE_STRAND, CONCATINABLE_STRAND, CONDITIONAL_STRAND, DIVISIVE_STRAND,
         EQUATABLE_STRAND, INDEXIVE_STRAND, ITERABLE_STRAND, MAYBE_STRAND, MULTIPLICATIVE_STRAND,
@@ -16,7 +17,7 @@ pub enum Weave {
     Spell {
         release: Box<Weave>,
     },
-    Sign(String /* name */),
+    Sign(QualifiedName),
     Deck(Box<Weave>, Option<usize>),
     Maybe(Box<Weave>),
     Promise(Box<Weave>),
@@ -115,9 +116,8 @@ impl Weave {
             Weave::Truth => "Truth".to_string(),
             Weave::Empty => "Empty".to_string(),
             Weave::Spell { .. } => "Spell".to_string(),
-            // a sign's id is qualified (`sdk.net.Response`)
-            Weave::Sign(id) if full => format!("Sign<{}>", id),
-            Weave::Sign(id) => format!("Sign<{}>", id.rsplit('.').next().unwrap_or(id)),
+            Weave::Sign(id) if full => format!("Sign<{}>", id.full()),
+            Weave::Sign(id) => format!("Sign<{}>", id.name),
             Weave::Deck(inner, length) => {
                 let str = if length.is_some() {
                     &format!(", {}", length.unwrap())
@@ -212,33 +212,33 @@ impl Weaver {
 mod tests {
     use super::*;
 
-    fn sign(id: &str) -> Weave {
-        Weave::Sign(id.to_string())
+    fn sign(scroll: &str, name: &str) -> Weave {
+        Weave::Sign(QualifiedName::new(scroll, name))
     }
 
     #[test]
     fn signs_show_their_own_name() {
-        assert_eq!(sign("sdk.net.Response").get_name(), "Sign<Response>");
-        assert_eq!(sign("Box").get_name(), "Sign<Box>");
-        assert_eq!(sign("sdk.net.Response").get_full_name(), "Sign<sdk.net.Response>");
+        assert_eq!(sign("sdk.net", "Response").get_name(), "Sign<Response>");
+        assert_eq!(sign("", "Box").get_name(), "Sign<Box>");
+        assert_eq!(sign("sdk.net", "Response").get_full_name(), "Sign<sdk.net.Response>");
     }
 
     #[test]
     fn different_names_stay_short() {
-        let (a, b) = Weave::Num.names_against(&sign("sdk.net.Response"));
+        let (a, b) = Weave::Num.names_against(&sign("sdk.net", "Response"));
         assert_eq!((a.as_str(), b.as_str()), ("Num", "Sign<Response>"));
     }
 
     #[test]
     fn same_looking_signs_show_full_ids() {
-        let (a, b) = sign("a.Response").names_against(&sign("b.Response"));
+        let (a, b) = sign("a", "Response").names_against(&sign("b", "Response"));
         assert_eq!((a.as_str(), b.as_str()), ("Sign<a.Response>", "Sign<b.Response>"));
     }
 
     #[test]
     fn same_looking_signs_inside_other_weaves_show_full_ids() {
-        let a = Weave::Deck(Box::new(sign("a.Response")), None);
-        let b = Weave::Deck(Box::new(sign("b.Response")), None);
+        let a = Weave::Deck(Box::new(sign("a", "Response")), None);
+        let b = Weave::Deck(Box::new(sign("b", "Response")), None);
         let (a, b) = a.names_against(&b);
         assert_eq!((a.as_str(), b.as_str()), ("Deck<Sign<a.Response>>", "Deck<Sign<b.Response>>"));
     }

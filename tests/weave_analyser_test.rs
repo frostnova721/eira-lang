@@ -200,7 +200,7 @@ mod weave_analyser_test {
         let src = "mark x = 1; x = \"s\";";
         let err = analyze_helper(src).err().expect("should error");
         // The literal is checked against x's weave and reports the mismatch once.
-        assert!(err.contains("expected weave 'Num'. Got 'Text'"), "{err}");
+        assert!(err.contains("expected weave 'Num', got 'Text'"), "{err}");
     }
 
     #[test]
@@ -255,7 +255,7 @@ mod weave_analyser_test {
             chant cast add with 1, "string";
         "#;
         let err = analyze_helper(src).err().expect("should error");
-        assert!(err.contains("expected weave 'Num'. Got 'Text'"), "{err}");
+        assert!(err.contains("expected weave 'Num', got 'Text'"), "{err}");
     }
 
     #[test]
@@ -312,7 +312,7 @@ mod weave_analyser_test {
             }
         "#;
         let err = analyze_helper(src).err().expect("should error");
-        assert!(err.contains("expected weave 'Num'. Got 'Text'"), "{err}");
+        assert!(err.contains("expected weave 'Num', got 'Text'"), "{err}");
     }
 
     #[test]

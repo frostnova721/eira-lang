@@ -25,14 +25,7 @@ impl WeaveAnalyzer<'_> {
 
         if let Some(expected) = expected_weave {
             if !expected.accepts(&weave) {
-                self.error(
-                    &format!(
-                        "The weave of the literal value does not match the expected weave '{}'. Got '{}'.",
-                        expected.get_name(),
-                        weave.get_name()
-                    ),
-                    token,
-                );
+                self.weave_mismatch("The weave of the literal value", expected, &weave, token);
                 return Ok(WovenExpr::Cursed { span: None });
             }
         }

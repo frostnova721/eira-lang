@@ -1,6 +1,7 @@
 use std::fmt::Display;
 
 pub mod mark;
+pub mod qualified_name;
 pub mod reagents;
 pub mod strand;
 pub mod tapestry;

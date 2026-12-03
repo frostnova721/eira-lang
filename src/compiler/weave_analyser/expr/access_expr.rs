@@ -1,6 +1,7 @@
 use std::cell::RefCell;
 
 use crate::{
+    Token,
     compiler::{
         Expr, WovenExpr,
         symbol_table::{Symbol, SymbolKind},
@@ -99,23 +100,9 @@ impl WeaveAnalyzer<'_> {
             // };
         }
 
-        let (target, is_primitive) = match (is_safe_access, w_material.weave()) {
-            (false, Weave::Sign(s)) => (s, false),
-            (true, Weave::Maybe(inner)) => {
-                if let Weave::Sign(s) = *inner {
-                    (s, false)
-                } else {
-                    (inner.get_base_name(), true)
-                    // self.error(
-                    //     &format!(
-                    //         "Only signs can be accessed with '.' operator! Got {}.",
-                    //         inner.get_name()
-                    //     ),
-                    //     property,
-                    // );
-                    // return Ok(WovenExpr::Cursed { span: None });
-                }
-            }
+        let accessed = match (is_safe_access, w_material.weave()) {
+            (false, weave) => weave,
+            (true, Weave::Maybe(inner)) => *inner,
             (true, _) => {
                 self.error(
                     "Safe access operation (?.) is only possible for Maybe<W>.",
@@ -123,88 +110,21 @@ impl WeaveAnalyzer<'_> {
                 );
                 return Ok(WovenExpr::Cursed { span: None });
             }
-
-            (false, w) => {
-                (w.get_base_name(), true)
-                // self.error(
-                //     &format!(
-                //         "Only signs can be accessed with '.' operator! Got {}.",
-                //         w.get_name()
-                //     ),
-                //     property,
-                // );
-                // return Ok(WovenExpr::Cursed { span: None });
-            }
         };
 
-        if is_primitive {
-            let global_name = format!("core:{}:{}", target, property.lexeme);
+        let Weave::Sign(id) = accessed else {
+            let weave_name = accessed.get_base_name();
+            return self.analyze_primitive_access(is_safe_access, w_material, weave_name, property);
+        };
 
-            let Ok(spell) = NativeSpell::resolve_methods(&global_name, w_material.weave()) else {
-                self.error(
-                    &format!(
-                        "The seal or spell '{}' is not defined for '{}' weave!",
-                        property.lexeme, target
-                    ),
-                    property,
-                );
-                return Ok(WovenExpr::Cursed { span: None });
-            };
+        // `Box.show()` names the sign itself instead of a value of it
+        let is_declared_symbol = id.name == w_material.token().lexeme;
 
-            let spell_info = match NativeSpell::get_spell_info(spell) {
-                Ok(info) => info,
-                Err(_) => {
-                    self.error(
-                        &format!(
-                            "The seal or spell '{}' is not defined for '{}' weave!",
-                            property.lexeme, target
-                        ),
-                        property,
-                    );
-
-                    return Ok(WovenExpr::Cursed { span: None });
-                }
-            };
-
-            let spell_sym = Symbol {
-                name: global_name.clone(),
-                global_name: global_name.clone(),
-                weave: Weave::Spell {
-                    release: Box::new(spell_info.release_weave.clone()),
-                },
-                depth: 0,
-                kind: RefCell::new(SymbolKind::Spell(spell_info.clone())),
-                slot_idx: 0,
-                parent: None,
-                visibility: Visibility::Public,
-            };
-
-            return Ok(WovenExpr::BoundSpell {
-                is_safe: is_safe_access,
-                material: Box::new(w_material),
-                spell_symbol: spell_sym.clone(),
-                token: property.clone(),
-                weave: spell_sym.weave.clone(),
-            });
-        }
-
-        // wether the material passed is the defined name of sign
-        let is_declared_symbol = target == w_material.token().lexeme.as_str();
-        // let w_material = self.analyze_expression(*material, None)?;
-        // // it should be a variable expression
-        // let sign_name = match w_material.weave() {
-        //     Weave::Sign(s) => s,
-        //     _ => {
-        //         return self
-        //             .error("Only signs can be accessed with '.' operator!", property);
-        //     }
-        // };
-
-        let Some(sign_info) = self.sign_by_id(&target) else {
+        let Some(sign_info) = self.sign_by_id(&id) else {
             self.error(
                 &format!(
                     "The sign '{}' was not found across the eira realms!",
-                    target
+                    id.full()
                 ),
                 property,
             );
@@ -240,64 +160,103 @@ impl WeaveAnalyzer<'_> {
             });
         }
 
-        if let Some(attunement) = sign_info.attunements.get(&property.lexeme) {
-            if is_declared_symbol && !attunement.is_static {
+        let attuned = match self.context.attunements.get(&id) {
+            Some(spells) => spells.get(&property.lexeme).cloned(),
+            None => None,
+        };
+
+        if let Some(spell_symbol) = attuned {
+            if is_declared_symbol {
                 self.error(
                     "Attunements cannot be invoked directly from the sign!",
                     property,
                 );
                 return Ok(WovenExpr::Cursed { span: None });
-            } else if !is_declared_symbol && attunement.is_static {
+            }
+
+            if spell_symbol.visibility == Visibility::Secret
+                && w_material.token().token_type != TokenType::Ego
+            {
                 self.error(
-                    "Static attunements can only be invoked directly from the sign!",
+                    &format!(
+                        "The spell '{}' attuned to sign '{}' is a secret and cannot be casted here!",
+                        property.lexeme, id.name,
+                    ),
                     property,
                 );
                 return Ok(WovenExpr::Cursed { span: None });
             }
 
-            if attunement.visibility == Visibility::Secret
-                && w_material.token().token_type != TokenType::Ego
-            {
-                self.error(
-                                &format!(
-                                    "The spell '{}' attuned to sign '{}' is a secret and cannot be casted here!",
-                                    attunement.method_name, target,
-                                ),
-                                property,
-                            );
-                return Ok(WovenExpr::Cursed { span: None });
-            }
-
-            let spell_symbol = match self.context.methods.get(&attunement.method_name) {
-                Some(s) => s.clone(),
-                None => {
-                    self.error(
-                        &format!(
-                            "The spell '{}' was not found for sign '{}'!",
-                            attunement.method_name, target
-                        ),
-                        property,
-                    );
-                    return Ok(WovenExpr::Cursed { span: None });
-                }
-            };
-
             return Ok(WovenExpr::BoundSpell {
                 is_safe: is_safe_access,
                 material: Box::new(w_material),
-                spell_symbol: spell_symbol.clone(),
-                token: property.clone(),
                 weave: spell_symbol.weave.clone(),
+                spell_symbol,
+                token: property.clone(),
             });
         }
 
         self.error(
             &format!(
                 "The mark or spell '{}' is not defined for '{}'",
-                property.lexeme, target
+                property.lexeme, id.name
             ),
             property,
         );
         return Ok(WovenExpr::Cursed { span: None });
+    }
+
+    /// `.len()` and the like, on weaves that aren't signs.
+    fn analyze_primitive_access(
+        &mut self,
+        is_safe_access: bool,
+        w_material: WovenExpr,
+        weave_name: String,
+        property: Token,
+    ) -> WeaveResult<WovenExpr> {
+        let global_name = format!("core:{}:{}", weave_name, property.lexeme);
+
+        let Ok(spell) = NativeSpell::resolve_methods(&global_name, w_material.weave()) else {
+            self.error(
+                &format!(
+                    "The seal or spell '{}' is not defined for '{}' weave!",
+                    property.lexeme, weave_name
+                ),
+                property,
+            );
+            return Ok(WovenExpr::Cursed { span: None });
+        };
+
+        let Ok(spell_info) = NativeSpell::get_spell_info(spell) else {
+            self.error(
+                &format!(
+                    "The seal or spell '{}' is not defined for '{}' weave!",
+                    property.lexeme, weave_name
+                ),
+                property,
+            );
+            return Ok(WovenExpr::Cursed { span: None });
+        };
+
+        let spell_sym = Symbol {
+            name: global_name.clone(),
+            global_name: global_name,
+            weave: Weave::Spell {
+                release: Box::new(spell_info.release_weave.clone()),
+            },
+            depth: 0,
+            kind: RefCell::new(SymbolKind::Spell(spell_info)),
+            slot_idx: 0,
+            parent: None,
+            visibility: Visibility::Public,
+        };
+
+        Ok(WovenExpr::BoundSpell {
+            is_safe: is_safe_access,
+            material: Box::new(w_material),
+            weave: spell_sym.weave.clone(),
+            spell_symbol: spell_sym,
+            token: property,
+        })
     }
 }

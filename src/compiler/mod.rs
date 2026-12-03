@@ -18,4 +18,4 @@ pub use ast::{
 };
 
 pub mod types;
-pub use types::{mark, reagents, strand, tapestry, weaves};
+pub use types::{mark, qualified_name, reagents, strand, tapestry, weaves};

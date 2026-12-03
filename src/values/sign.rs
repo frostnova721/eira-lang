@@ -2,7 +2,7 @@ use std::{collections::HashMap, hash::Hash, rc::Rc};
 
 use crate::{
     Value,
-    compiler::{types::Visibility, weaves::Weave},
+    compiler::{qualified_name::QualifiedName, weaves::Weave},
 };
 
 /// Represents a Sign (or struct in general terms) in Eira
@@ -83,18 +83,11 @@ impl Hash for SignSchema {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AttunedSpell {
-    pub method_name: String,
-    pub visibility: Visibility,
-    pub is_static: bool,
-}
-
-/// Represents the compile time information of a Sign, which is used for type checking and other compile time analyses
+/// Represents the compile time information of a Sign, which is used for type checking and other compile time analyses.
+/// Its attuned spells are kept in `WeaveAnalyzerContext::attunements`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SignInfo {
-    pub id: String, // like "eira.math.Coordinate"
+    pub id: QualifiedName,
     pub schema: SignSchema,
     pub marks: HashMap<String, Weave>,
-    pub attunements: HashMap<String, AttunedSpell>, // maps to method name -> global name
 }

@@ -29,12 +29,10 @@ impl WeaveAnalyzer<'_> {
 
                     if let Some(expected_weave) = expected_weave {
                         if !expected_weave.accepts(&weave) {
-                            let (expected_name, got_name) = expected_weave.names_against(&weave);
-                            self.error(
-                                &format!(
-                                    "The weave of the value being assigned does not match the expected weave '{}', got '{}'",
-                                    expected_name, got_name
-                                ),
+                            self.weave_mismatch(
+                                "The weave of the value being assigned",
+                                expected_weave,
+                                &weave,
                                 name,
                             );
                             return Ok(WovenExpr::Cursed { span: None });

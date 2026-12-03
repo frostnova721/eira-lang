@@ -56,7 +56,7 @@ impl WeaveAnalyzer<'_> {
 
         let Some(sign_info) = self.sign_by_id(sign_name) else {
             self.error(
-                &format!("'{}' is not a sign!", sign_name),
+                &format!("'{}' is not a sign!", sign_name.name),
                 w_material_token,
             );
             return Ok(WovenExpr::Cursed { span: None });
@@ -66,7 +66,7 @@ impl WeaveAnalyzer<'_> {
             self.error(
                 &format!(
                     "The mark '{}' is not defined for '{}'",
-                    property.lexeme, sign_name
+                    property.lexeme, sign_name.name
                 ),
                 property,
             );

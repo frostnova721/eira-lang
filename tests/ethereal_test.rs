@@ -3,7 +3,7 @@ mod common;
 use common::SourceProject;
 use eira::{
     EiraVM,
-    compiler::{compiler::CompiledCode, weaves::Weave},
+    compiler::{compiler::CompiledCode, qualified_name::QualifiedName, weaves::Weave},
     runtime::{Instruction, host_value::HostImport, vm::InterpretResult},
 };
 
@@ -127,7 +127,7 @@ fn promise_release_makes_the_cast_async() {
     assert_eq!(import_names(&code), vec!["sdk.net.get"]);
     assert_eq!(
         code.host_imports[0].release,
-        Weave::Promise(Box::new(Weave::Sign("sdk.net.Response".to_string())))
+        Weave::Promise(Box::new(Weave::Sign(QualifiedName::new("sdk.net", "Response"))))
     );
 }
 
@@ -157,7 +157,7 @@ fn boundary_weaves_are_accepted() {
 #[test]
 fn reagent_weaves_are_checked() {
     let msg = compile_error(r#"ethereal spell double(n: Num):: Num; chant double("two");"#);
-    assert!(msg.contains("expected weave 'Num'. Got 'Text'"), "{msg}");
+    assert!(msg.contains("expected weave 'Num', got 'Text'"), "{msg}");
 
     let msg = compile_error(r#"ethereal spell double(n: Num):: Num; bind t = "two"; chant double(t);"#);
     assert!(msg.contains("does not match the expected weave 'Num'"), "{msg}");

@@ -7,6 +7,7 @@ use crate::{
         ast::decl::{Decl, WovenDecl},
         diagnostics::{Augury, CompilationPhase, SourceLocation},
         parser::types::ParsedWeave,
+        qualified_name::QualifiedName,
         scanner::Token,
         strand::{
             ADDITIVE_STRAND, CALLABLE_STRAND, CONCATINABLE_STRAND, CONDITIONAL_STRAND,
@@ -58,8 +59,6 @@ pub struct WeaveAnalyzer<'a> {
     pub(super) current_realm: Realm, // track the realm (scope type) the analyzer is in!
     pub(super) spell_stack: Vec<String>, // track the current spell name
     pub(super) in_long_spell: bool,
-    /// Dotted path of the scroll being analyzed, like `provins.network`. Empty for the main scroll.
-    pub(super) scroll_path: String,
 
     pub(super) current_upvalues: Vec<UpValue>, // upvalue for currently resolving spell
     pub(super) spell_base_depth: usize, // depth where current spell body starts (parameters live here)
@@ -78,7 +77,6 @@ impl<'a> WeaveAnalyzer<'a> {
             current_realm: Realm::Genesis,
             spell_stack: vec![],
             in_long_spell: false,
-            scroll_path: String::new(),
             current_upvalues: vec![],
             spell_base_depth: 0,
             spell_slot_counter: 0,
@@ -91,8 +89,20 @@ impl<'a> WeaveAnalyzer<'a> {
 
     /// Marks this analyzer as analyzing a tethered scroll, so its names get qualified.
     pub(super) fn set_scroll_path(&mut self, scroll_path: String) {
-        self.symbol_table.set_scroll_path(scroll_path.clone());
-        self.scroll_path = scroll_path;
+        self.symbol_table.set_scroll_path(scroll_path);
+    }
+
+    /// Reports a value whose weave doesn't fit where `expected` is needed.
+    /// `what` names the value, like "The weave of the variable 'x'".
+    pub(super) fn weave_mismatch(&mut self, what: &str, expected: &Weave, got: &Weave, token: Token) {
+        let (expected_name, got_name) = expected.names_against(got);
+        self.error(
+            &format!(
+                "{} does not match the expected weave '{}', got '{}'",
+                what, expected_name, got_name
+            ),
+            token,
+        );
     }
 
     pub(super) fn error(&mut self, msg: &str, token: Token) {
@@ -680,7 +690,7 @@ impl<'a> WeaveAnalyzer<'a> {
             "Text" => Some(Weave::Text),
             "Truth" => Some(Weave::Truth),
             "Empty" => Some(Weave::Empty),
-            "Sign" => Some(Weave::Sign(String::new())),
+            "Sign" => Some(Weave::Sign(QualifiedName::new("", ""))),
             "Spell" => Some(Weave::Spell {
                 // reagents: vec![],
                 release: Box::new(Weave::Empty),
@@ -703,8 +713,8 @@ impl<'a> WeaveAnalyzer<'a> {
         }
     }
 
-    /// Get the SignInfo of a sign by its id, irrespective of the current scope. Returns None if the sign is not found.
-    pub(super) fn sign_by_id(&self, id: &str) -> Option<SignInfo> {
+    /// Finds a sign by its qualified name, from any scroll.
+    pub(super) fn sign_by_id(&self, id: &QualifiedName) -> Option<SignInfo> {
         self.context.signs.get(id).cloned()
     }
 }

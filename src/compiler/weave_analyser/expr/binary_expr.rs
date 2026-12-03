@@ -102,14 +102,12 @@ impl WeaveAnalyzer<'_> {
 
         if let Some(expected) = expected_weave {
             if !expected.accepts(&result_weave) {
-                self.error(
-                            &format!(
-                                "The result weave of the binary operation '{}' does not match the expected weave '{}'",
-                                operator.lexeme,
-                                expected.get_name()
-                            ),
-                            operator,
-                        );
+                self.weave_mismatch(
+                    &format!("The result weave of the binary operation '{}'", operator.lexeme),
+                    expected,
+                    &result_weave,
+                    operator,
+                );
                 return Ok(WovenExpr::Cursed { span: None });
             }
         }

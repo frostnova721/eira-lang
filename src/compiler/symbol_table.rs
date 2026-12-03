@@ -1,7 +1,9 @@
 use std::{cell::RefCell, collections::HashMap, fmt::Display, rc::Rc};
 
 use crate::{
-    Value, compiler::{types::Visibility, weaves::Weave}, values::{sign::SignInfo, spell::SpellInfo},
+    Value,
+    compiler::{qualified_name::QualifiedName, types::Visibility, weaves::Weave},
+    values::{sign::SignInfo, spell::SpellInfo},
 };
 
 #[derive(Debug)]
@@ -72,14 +74,17 @@ impl SymbolTable {
         self.scroll_path = scroll_path;
     }
 
-    /// The VM global for a name declared at `depth`. Only top-level names of tethered
-    /// scrolls are qualified; names the analyzer already qualified (methods) are kept.
+    pub fn qualify(&self, name: &str) -> QualifiedName {
+        QualifiedName::new(&self.scroll_path, name)
+    }
+
+    /// Top-level names live in VM globals named after their scroll, so two scrolls
+    /// can both declare `make`. Deeper names are never globals.
     fn global_name_for(&self, name: &str, depth: usize) -> String {
-        let prefix = format!("{}.", self.scroll_path);
-        if depth != 0 || self.scroll_path.is_empty() || name.starts_with(&prefix) {
-            name.to_string()
+        if depth == 0 {
+            self.qualify(name).full()
         } else {
-            format!("{}{}", prefix, name)
+            name.to_string()
         }
     }
 

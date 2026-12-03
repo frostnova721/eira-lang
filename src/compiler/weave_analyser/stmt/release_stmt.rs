@@ -66,36 +66,14 @@ impl WeaveAnalyzer<'_> {
             // Validate the expression's result weave, including composite weaves.
             let actual_weave = w_expr.weave();
 
-            // Exact tapestry check (spells should return the exact weave)
-            match &expected_weave {
-                Weave::Maybe(inner) => {
-                    if expected_weave.accepts(&actual_weave) || actual_weave == Weave::Empty || actual_weave == **inner {
-                        // valid release
-                    } else {
-                        let (expected_name, got_name) = expected_weave.names_against(&actual_weave);
-                        self.error(
-                            &format!(
-                                "The spell '{}' was expected to release '{}' but '{}' was released",
-                                curr_spell_name, expected_name, got_name
-                            ),
-                            token,
-                        );
-                        return Ok(WovenStmt::Cursed { span: None });
-                    }
-                }
-                _ => {
-                    if !expected_weave.accepts(&actual_weave) {
-                        let (expected_name, got_name) = expected_weave.names_against(&actual_weave);
-                        self.error(
-                            &format!(
-                                "The spell '{}' was expected to release '{}' but '{}' was released",
-                                curr_spell_name, expected_name, got_name
-                            ),
-                            token,
-                        );
-                        return Ok(WovenStmt::Cursed { span: None });
-                    }
-                }
+            if !expected_weave.accepts(&actual_weave) {
+                self.weave_mismatch(
+                    &format!("The value released by spell '{}'", curr_spell_name),
+                    &expected_weave,
+                    &actual_weave,
+                    token,
+                );
+                return Ok(WovenStmt::Cursed { span: None });
             }
 
             Ok(WovenStmt::Release {

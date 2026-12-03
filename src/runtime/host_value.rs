@@ -1,7 +1,7 @@
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
 use crate::{
-    compiler::weaves::Weave,
+    compiler::{qualified_name::QualifiedName, weaves::Weave},
     values::{
         Value,
         deck::DeckObject,
@@ -145,12 +145,13 @@ pub fn from_host(
 
 /// Builds a sign from a map keyed by field names. Missing `Maybe` fields become empty.
 fn sign_from_host(
-    name: &str,
+    id: &QualifiedName,
     entries: Vec<(HostValue, HostValue)>,
     signs: &SignLayouts,
     path: &str,
 ) -> Result<Value, String> {
-    let Some(layout) = signs.get(name) else {
+    let name = id.full();
+    let Some(layout) = signs.get(&name) else {
         return Err(format!("{path}: the sign '{name}' is not known to the runtime."));
     };
 
@@ -219,7 +220,7 @@ mod tests {
     }
 
     fn sign_weave() -> Weave {
-        Weave::Sign("Response".to_string())
+        Weave::Sign(QualifiedName::new("", "Response"))
     }
 
     #[test]
@@ -352,7 +353,7 @@ mod tests {
 
     #[test]
     fn unknown_sign_is_an_error() {
-        let weave = Weave::Sign("Mystery".to_string());
+        let weave = Weave::Sign(QualifiedName::new("", "Mystery"));
         let error = from_host(HostValue::Map(vec![]), &weave, &SignLayouts::new(), "result").unwrap_err();
         assert_eq!(error, "result: the sign 'Mystery' is not known to the runtime.");
     }

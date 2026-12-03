@@ -6,13 +6,14 @@ use crate::{
         Stmt,
         ast::decl::WovenDecl,
         parser::types::ParsedWeave,
+        qualified_name::QualifiedName,
         reagents::{Reagent, WovenReagent},
-        symbol_table::SymbolKind,
+        symbol_table::{Symbol, SymbolKind},
         types::Visibility,
         weave_analyser::control_flow::exits,
         weaves::Weave,
     },
-    values::{sign::AttunedSpell, spell::SpellInfo},
+    values::spell::SpellInfo,
     weave_analyser::{Realm, WeaveAnalyzer, WeaveResult},
 };
 
@@ -37,7 +38,7 @@ impl WeaveAnalyzer<'_> {
         }
 
         let host_name = if is_ethereal {
-            Some(self.qualified_name(&name.lexeme))
+            Some(self.symbol_table.qualify(&name.lexeme).full())
         } else {
             None
         };
@@ -115,9 +116,8 @@ impl WeaveAnalyzer<'_> {
             None => None,
         };
 
-        // Methods are named after their sign's id, so two scrolls can each attune `Box:show`.
         let spell_name = match &attuned_sign {
-            Some(sign_info) => format!("{}:{}", sign_info.id, name.lexeme),
+            Some(sign_info) => format!("{}:{}", sign_info.id.name, name.lexeme),
             None => name.lexeme.clone(),
         };
 
@@ -155,8 +155,8 @@ impl WeaveAnalyzer<'_> {
         let upvals_saved = std::mem::take(&mut self.current_upvalues);
 
         if let (Some(sign), Some(sign_info)) = (&attuned_to, &attuned_sign) {
-            let already_attuned = match self.context.signs.get(&sign_info.id) {
-                Some(entry) => entry.attunements.contains_key(&name.lexeme),
+            let already_attuned = match self.context.attunements.get(&sign_info.id) {
+                Some(spells) => spells.contains_key(&name.lexeme),
                 None => false,
             };
             if already_attuned {
@@ -168,18 +168,6 @@ impl WeaveAnalyzer<'_> {
                     sign.clone(),
                 );
                 return Ok(WovenDecl::Cursed { span: None });
-            }
-
-            // The program-wide sign table is what field and method lookups read.
-            if let Some(entry) = self.context.signs.get_mut(&sign_info.id) {
-                entry.attunements.insert(
-                    name.lexeme.clone(),
-                    AttunedSpell {
-                        method_name: spell_name.clone(),
-                        visibility: visibility.clone(),
-                        is_static: false,
-                    },
-                );
             }
 
             let ego_weave = Weave::Sign(sign_info.id.clone());
@@ -238,9 +226,9 @@ impl WeaveAnalyzer<'_> {
             host_name: host_name.clone(),
         }));
 
-        // Registered before the body, so a method can call itself.
-        if attuned_sign.is_some() {
-            self.context.methods.insert(spell_name.clone(), stub_symbol.clone());
+        // Attuned before the body, so a method can call itself.
+        if let Some(sign_info) = &attuned_sign {
+            self.attune(&sign_info.id, &name.lexeme, stub_symbol.clone());
         }
         self.symbol_table.modify_symbol(stub_symbol);
 
@@ -332,8 +320,8 @@ impl WeaveAnalyzer<'_> {
             )
             .unwrap();
 
-        if attuned_sign.is_some() {
-            self.context.methods.insert(spell_name.clone(), symbol.clone());
+        if let Some(sign_info) = &attuned_sign {
+            self.attune(&sign_info.id, &name.lexeme, symbol.clone());
         }
 
         Ok(WovenDecl::Spell {
@@ -344,14 +332,12 @@ impl WeaveAnalyzer<'_> {
         })
     }
 
-    /// A name qualified by the scroll it is declared in: `sdk.net.Response`, `provins.network.get`.
-    /// Names in the main scroll stay bare. Used for sign ids and ethereal spells' host names.
-    pub(crate) fn qualified_name(&self, spell: &str) -> String {
-        if self.scroll_path.is_empty() {
-            spell.to_string()
-        } else {
-            format!("{}.{}", self.scroll_path, spell)
-        }
+    fn attune(&mut self, sign: &QualifiedName, spell_name: &str, spell: Symbol) {
+        self.context
+            .attunements
+            .entry(sign.clone())
+            .or_default()
+            .insert(spell_name.to_string(), spell);
     }
 }
 

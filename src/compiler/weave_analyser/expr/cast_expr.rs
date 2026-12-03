@@ -15,67 +15,9 @@ impl WeaveAnalyzer<'_> {
         callee: Expr,
         token: Token,
     ) -> WeaveResult<WovenExpr> {
-        let callee_token = match &callee {
-            Expr::Variable { name } => name.clone(),
-            _ => token.clone(),
-        };
-
         if let Expr::Variable { name } = &callee {
-            if let Some(native_spell) = NativeSpell::resolve(&name.lexeme).ok() {
-                let native_info = NativeSpell::get_spell_info(native_spell.clone()).unwrap();
-
-                if native_info.reagents.len() != reagents.len() {
-                    self.error(
-                        &format!(
-                            "The spell '{}' expected {} reagents, but you provided {} of them!",
-                            native_info.name,
-                            native_info.reagents.len(),
-                            reagents.len()
-                        ),
-                        callee_token.clone(),
-                    );
-                    return Ok(WovenExpr::Cursed { span: None });
-                }
-
-                if let Some(expected) = expected_weave {
-                    if !expected.accepts(&native_info.release_weave) {
-                        self.error(
-                            &format!(
-                                "The release weave of spell '{}' does not match the expected weave '{}'",
-                                native_info.name,
-                                expected.get_name()
-                            ),
-                            callee_token.clone(),
-                        );
-                        return Ok(WovenExpr::Cursed { span: None });
-                    }
-                }
-
-                let mut w_reagents: Vec<WovenExpr> = vec![];
-                for (i, reagent) in reagents.iter().enumerate() {
-                    let expected = native_info.reagents.get(i).unwrap();
-                    let w_expr = self.analyze_expression(reagent.clone(), Some(&expected.weave))?;
-                    if !expected.weave.accepts(&w_expr.weave()) {
-                        self.error(
-                            &format!(
-                                "The reagent #{} was expected to be {}, but got {}",
-                                i + 1,
-                                expected.weave.get_name(),
-                                w_expr.weave().get_name()
-                            ),
-                            callee_token.clone(),
-                        );
-                        return Ok(WovenExpr::Cursed { span: None });
-                    }
-                    w_reagents.push(w_expr.clone());
-                }
-
-                return Ok(WovenExpr::NativeCast {
-                    reagents: w_reagents,
-                    callee: callee_token,
-                    weave: native_info.release_weave,
-                    native_spell,
-                });
+            if let Ok(native_spell) = NativeSpell::resolve(&name.lexeme) {
+                return self.analyze_native_cast(native_spell, reagents, expected_weave, name.clone());
             }
         }
 
@@ -95,57 +37,44 @@ impl WeaveAnalyzer<'_> {
 
             if let Some(expected) = expected_weave {
                 if !expected.accepts(&spell_info.cast_weave()) {
-                    let (expected_name, got_name) = expected.names_against(&spell_info.cast_weave());
-                    self.error(
-                                    &format!(
-                                        "The release weave of spell '{}' does not match the expected weave '{}', got '{}'",
-                                        method_symbol.name, expected_name, got_name
-                                    ),
-                                    token.clone(),
-                                );
+                    self.weave_mismatch(
+                        &format!("The release weave of spell '{}'", method_symbol.name),
+                        expected,
+                        &spell_info.cast_weave(),
+                        token.clone(),
+                    );
                     return Ok(WovenExpr::Cursed { span: None });
                 }
             }
 
+            // the first reagent is ego
             if reagents.len() + 1 != spell_info.reagents.len() {
-                self.error("Incorrect method argument count.", token.clone());
+                self.error(
+                    &format!(
+                        "The spell '{}' expected {} reagent(s), but you provided {} of them!",
+                        method_symbol.name,
+                        spell_info.reagents.len() - 1,
+                        reagents.len()
+                    ),
+                    token.clone(),
+                );
                 return Ok(WovenExpr::Cursed { span: None });
             }
-            let mut final_reagents = vec![*material.clone()];
 
+            let mut final_reagents = vec![*material.clone()];
             for (i, r) in reagents.iter().enumerate() {
-                let w_r = self.analyze_expression(
-                    r.clone(),
-                    Some(&spell_info.reagents.get(i+1).unwrap().weave),
-                )?;
-                if !spell_info.reagents[i + 1].weave.accepts(&w_r.weave()) {
-                    let (expected_name, got_name) =
-                        spell_info.reagents[i + 1].weave.names_against(&w_r.weave());
-                    self.error(
-                        &format!(
-                            "The reagent #{} was expected to be {}, but got {}",
-                            i + 1,
-                            expected_name,
-                            got_name
-                        ),
+                let expected = &spell_info.reagents[i + 1].weave;
+                let w_r = self.analyze_expression(r.clone(), Some(expected))?;
+                if !expected.accepts(&w_r.weave()) {
+                    self.weave_mismatch(
+                        &format!("The reagent #{} of spell '{}'", i + 1, method_symbol.name),
+                        expected,
+                        &w_r.weave(),
                         token.clone(),
                     );
                     return Ok(WovenExpr::Cursed { span: None });
                 }
                 final_reagents.push(w_r);
-            }
-
-            if final_reagents.len() != spell_info.reagents.len() {
-                self.error(
-                    &format!(
-                        "The spell '{}' expected {} reagent(s), but you provided {} of them!",
-                        method_symbol.name,
-                        spell_info.reagents.len().saturating_sub(1), // one is ego
-                        final_reagents.len().saturating_sub(1)
-                    ),
-                    token.clone(),
-                );
-                return Ok(WovenExpr::Cursed { span: None });
             }
 
             if let Ok(native_spell) =
@@ -166,95 +95,25 @@ impl WeaveAnalyzer<'_> {
                     spell_symbol: method_symbol.clone(),
                     weave: spell_info.cast_weave(),
                 });
-            } else {
-                return Ok(WovenExpr::Cast {
-                    callee: token.clone(),
-                    reagents: final_reagents,
-                    spell_symbol: method_symbol.clone(),
-                    weave: spell_info.cast_weave(),
-                });
-            }
-            // } else {
-            // return self.error(
-            // "for now... just be satisfied with spell casting only on signs!",
-            // w_material.token(),
-            // );
-            // }
-        }
-
-        let native = match &w_callee {
-            Err(_) => {
-                let nat = NativeSpell::resolve(&token.lexeme);
-
-                if nat.is_ok() {
-                    Some(nat.unwrap())
-                } else {
-                    None
-                }
-            }
-            Ok(_) => None,
-        };
-
-        if native.is_some() {
-            let native_spell = native.unwrap();
-
-            let native_info = NativeSpell::get_spell_info(native_spell.clone()).unwrap();
-
-            if native_info.reagents.len() != reagents.len() {
-                self.error(
-                    &format!(
-                        "The spell '{}' expected {} reagents, but you provided {} of them!",
-                        native_info.name,
-                        native_info.reagents.len(),
-                        reagents.len()
-                    ),
-                    token,
-                );
-                return Ok(WovenExpr::Cursed { span: None });
             }
 
-            if let Some(expected) = expected_weave {
-                if !expected.accepts(&native_info.release_weave) {
-                    self.error(
-                                    &format!(
-                                        "The release weave of spell '{}' does not match the expected weave '{}'",
-                                        native_info.name,
-                                        expected.get_name()
-                                    ),
-                                    token,
-                                );
-                    return Ok(WovenExpr::Cursed { span: None });
-                }
-            }
-
-            let mut w_reagents: Vec<WovenExpr> = vec![];
-            for (i, reagent) in reagents.iter().enumerate() {
-                let expected = native_info.reagents.get(i).unwrap();
-                let w_expr = self.analyze_expression(reagent.clone(), Some(&expected.weave))?;
-                if !expected.weave.accepts(&w_expr.weave()) {
-                    self.error(
-                        &format!(
-                            "The reagent #{} was expected to be {}, but got {}",
-                            i + 1,
-                            expected.weave.get_name(),
-                            w_expr.weave().get_name()
-                        ),
-                        token,
-                    );
-                    return Ok(WovenExpr::Cursed { span: None });
-                }
-                w_reagents.push(w_expr.clone());
-            }
-
-            return Ok(WovenExpr::NativeCast {
-                reagents: w_reagents,
-                callee: token,
-                weave: native_info.release_weave,
-                native_spell,
+            return Ok(WovenExpr::Cast {
+                callee: token.clone(),
+                reagents: final_reagents,
+                spell_symbol: method_symbol.clone(),
+                weave: spell_info.cast_weave(),
             });
         }
 
-        let w_callee = w_callee?;
+        let w_callee = match w_callee {
+            Ok(w_callee) => w_callee,
+            Err(error) => match NativeSpell::resolve(&token.lexeme) {
+                Ok(native_spell) => {
+                    return self.analyze_native_cast(native_spell, reagents, expected_weave, token);
+                }
+                Err(_) => return Err(error),
+            },
+        };
 
         // The callee already reported its error (e.g. an undefined name).
         if w_callee.is_cursed() {
@@ -266,9 +125,9 @@ impl WeaveAnalyzer<'_> {
 
         if !w_callee.weave().get_tapestry().has_strand(CALLABLE_STRAND) {
             self.error(
-                        "Cannot perform cast on a compile-time unknown spell. Only direct sign method calls are allowed to be casted for now.",
-                        token,
-                    );
+                "Cannot perform cast on a compile-time unknown spell. Only direct sign method calls are allowed to be casted for now.",
+                token,
+            );
             return Ok(WovenExpr::Cursed { span: None });
         }
 
@@ -290,8 +149,6 @@ impl WeaveAnalyzer<'_> {
 
                     match spell_info {
                         Some(si) => (si, symbol),
-
-                        // if not found, try checking Native Spells
                         None => {
                             self.error("Only spells can be casted!", token);
                             return Ok(WovenExpr::Cursed { span: None });
@@ -321,12 +178,10 @@ impl WeaveAnalyzer<'_> {
 
         if let Some(expected) = expected_weave {
             if !expected.accepts(&spell_info.cast_weave()) {
-                let (expected_name, got_name) = expected.names_against(&spell_info.cast_weave());
-                self.error(
-                    &format!(
-                        "The release weave of spell '{}' does not match the expected weave '{}', got '{}'",
-                        spell_info.name, expected_name, got_name
-                    ),
+                self.weave_mismatch(
+                    &format!("The release weave of spell '{}'", spell_info.name),
+                    expected,
+                    &spell_info.cast_weave(),
                     token,
                 );
                 return Ok(WovenExpr::Cursed { span: None });
@@ -334,19 +189,14 @@ impl WeaveAnalyzer<'_> {
         }
 
         let mut final_reagents: Vec<WovenExpr> = vec![];
-
         for (i, r) in reagents.into_iter().enumerate() {
-            let expected_reagent = &spell_info.reagents[i];
-            let w_r = self.analyze_expression(r, Some(&expected_reagent.weave))?;
-            if !expected_reagent.weave.accepts(&w_r.weave()) {
-                let (expected_name, got_name) = expected_reagent.weave.names_against(&w_r.weave());
-                self.error(
-                    &format!(
-                        "The reagent #{} was expected to be {}, but got {}",
-                        i + 1,
-                        expected_name,
-                        got_name
-                    ),
+            let expected = &spell_info.reagents[i].weave;
+            let w_r = self.analyze_expression(r, Some(expected))?;
+            if !expected.accepts(&w_r.weave()) {
+                self.weave_mismatch(
+                    &format!("The reagent #{} of spell '{}'", i + 1, spell_info.name),
+                    expected,
+                    &w_r.weave(),
                     token.clone(),
                 );
                 return Ok(WovenExpr::Cursed { span: None });
@@ -354,18 +204,69 @@ impl WeaveAnalyzer<'_> {
             final_reagents.push(w_r);
         }
 
-        // let Some(spell_symbol) = self.symbol_table.resolve(&spell_info.name) else {
-        //     return self.error(
-        //         &format!("Spell symbol not found while casting! for {}", token),
-        //         token,
-        //     );
-        // };
-
         Ok(WovenExpr::Cast {
             callee: token.clone(),
             reagents: final_reagents,
             spell_symbol: spell_symbol,
             weave: spell_info.cast_weave(),
+        })
+    }
+
+    fn analyze_native_cast(
+        &mut self,
+        native_spell: NativeSpell,
+        reagents: Vec<Expr>,
+        expected_weave: Option<&Weave>,
+        token: Token,
+    ) -> WeaveResult<WovenExpr> {
+        let native_info = NativeSpell::get_spell_info(native_spell.clone()).unwrap();
+
+        if native_info.reagents.len() != reagents.len() {
+            self.error(
+                &format!(
+                    "The spell '{}' expected {} reagents, but you provided {} of them!",
+                    native_info.name,
+                    native_info.reagents.len(),
+                    reagents.len()
+                ),
+                token,
+            );
+            return Ok(WovenExpr::Cursed { span: None });
+        }
+
+        if let Some(expected) = expected_weave {
+            if !expected.accepts(&native_info.release_weave) {
+                self.weave_mismatch(
+                    &format!("The release weave of spell '{}'", native_info.name),
+                    expected,
+                    &native_info.release_weave,
+                    token,
+                );
+                return Ok(WovenExpr::Cursed { span: None });
+            }
+        }
+
+        let mut w_reagents: Vec<WovenExpr> = vec![];
+        for (i, reagent) in reagents.into_iter().enumerate() {
+            let expected = &native_info.reagents[i].weave;
+            let w_expr = self.analyze_expression(reagent, Some(expected))?;
+            if !expected.accepts(&w_expr.weave()) {
+                self.weave_mismatch(
+                    &format!("The reagent #{} of spell '{}'", i + 1, native_info.name),
+                    expected,
+                    &w_expr.weave(),
+                    token,
+                );
+                return Ok(WovenExpr::Cursed { span: None });
+            }
+            w_reagents.push(w_expr);
+        }
+
+        Ok(WovenExpr::NativeCast {
+            reagents: w_reagents,
+            callee: token,
+            weave: native_info.release_weave,
+            native_spell,
         })
     }
 }

@@ -30,13 +30,12 @@ impl WeaveAnalyzer<'_> {
 
         let visibility = visibility.unwrap_or(Visibility::default());
 
-        let id = self.qualified_name(&name.lexeme);
+        let id = self.symbol_table.qualify(&name.lexeme);
 
         let mut sign_info = SignInfo {
             id: id.clone(),
             schema: SignSchema::new(name.lexeme.clone()),
             marks: HashMap::new(),
-            attunements: HashMap::new(),
         };
 
         let symbol = self.symbol_table.define_sign(
