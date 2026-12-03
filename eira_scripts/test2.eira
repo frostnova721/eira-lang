@@ -1,3 +1,9 @@
-secret spell a()::Num {
-    release 1;
+sign Freaky {
+
+}
+
+attune Freaky {
+    spell nihao() {
+        chant "nihao!";
+    }
 }

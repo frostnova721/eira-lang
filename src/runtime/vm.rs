@@ -1,3 +1,7 @@
+mod call_frame;
+mod scheduler;
+mod host;
+
 use std::{
     cell::RefCell,
     collections::{HashMap, VecDeque},
@@ -9,9 +13,10 @@ use crate::{
     compiler::compiler::CompiledCode,
     runtime::{
         OpCode,
-        error::{RuntimeError, RuntimeLocation, TraceFrame},
-        host_value::{HostImport, SignLayouts, from_host},
+        error::{RuntimeError, TraceFrame},
+        host_value::{HostImport, SignLayouts},
         reactor::Reactor,
+        vm::{call_frame::CallFrame, scheduler::Task},
     },
     values::{
         Value,
@@ -19,7 +24,7 @@ use crate::{
         iterator::{IteratorObject, IteratorState},
         native_spell::dispatch,
         print_value,
-        promise::{PromiseRef, PromiseState, TaskId, Waiter, new_promise},
+        promise::{PromiseRef, PromiseState, TaskId, Waiter},
         sign::SignObject,
         spell::{ClosureObject, UpValue},
     },
@@ -40,81 +45,13 @@ pub enum InterpretResult {
 #[derive(Debug)]
 pub enum ReturnTarget {
     Module,
-    Register { base: usize, reg: u8 },
+    Register {
+        base: usize,
+        reg: u8,
+    },
     Host,
     /// Bottom frame of a long spell's task.
     Promise(PromiseRef),
-}
-
-/// A task that is not running right now.
-struct Task {
-    id: TaskId,
-    frames: Vec<CallFrame>,
-    stack: Vec<Value>,
-    /// Set when the promise this task was biding on got broken.
-    broken: Option<String>,
-}
-
-#[derive(Debug)]
-struct CallFrame {
-    ip: usize,
-    closure: Rc<ClosureObject>,
-    // slot_start: usize,
-    return_target: ReturnTarget,
-    reg_base: usize,
-    // caller_reg_base: usize,
-
-    // Track which registers in this frame are upvalues and where they point in parent
-    upvalue_mappings: Vec<(usize, usize)>, // (local_reg, parent_stack_idx)
-}
-
-// Operand reads trust the bytecode layout produced by the compiler. The dispatch
-// loop checks that each instruction starts inside the bytecode.
-impl CallFrame {
-    #[inline(always)]
-    pub fn read_byte(&mut self) -> u8 {
-        let b = self.closure.spell.bytecode[self.ip];
-        self.ip += 1;
-        b
-    }
-
-    #[inline(always)]
-    pub fn read_three_bytes(&mut self) -> (u8, u8, u8) {
-        let ip = self.ip;
-        let b1 = self.closure.spell.bytecode[ip];
-        let b2 = self.closure.spell.bytecode[ip + 1];
-        let b3 = self.closure.spell.bytecode[ip + 2];
-        self.ip += 3;
-        (b1, b2, b3)
-    }
-
-    #[inline(always)]
-    pub fn read_u16(&mut self) -> u16 {
-        let a = self.closure.spell.bytecode[self.ip];
-        let b = self.closure.spell.bytecode[self.ip + 1];
-        self.ip += 2;
-        u16::from_le_bytes([a, b])
-    }
-
-    #[inline(always)]
-    pub fn read_constant(&mut self) -> &Value {
-        let ind = self.read_u16();
-        &self.closure.spell.constants[ind as usize]
-    }
-
-    /// Source location of the instruction this frame is executing (or, for a caller
-    /// frame, the cast it is waiting on). `ip` is always past the opcode byte.
-    fn location(&self) -> Option<RuntimeLocation> {
-        self.closure
-            .spell
-            .lines
-            .lookup(self.ip.saturating_sub(1))
-            .map(|entry| RuntimeLocation {
-                file: entry.file.to_string(),
-                line: entry.line,
-                column: entry.column,
-            })
-    }
 }
 
 /// Converts a deck index value to a position, rejecting negative or fractional numbers.
@@ -281,143 +218,6 @@ impl EiraVM {
         self.run_tasks(first)
     }
 
-    /// The event loop. Takes the outcome of the running task, then keeps switching
-    /// to ready tasks (waiting on native work when none are) until nothing is left.
-    fn run_tasks(&mut self, first: InterpretResult) -> InterpretResult {
-        let mut outcome = first;
-        let mut host_value = None;
-        loop {
-            match outcome {
-                InterpretResult::Suspended => self.park_current_task(),
-                InterpretResult::InterpretOk => {
-                    self.frames.clear();
-                    self.stack.clear();
-                }
-                InterpretResult::Returned(value) => {
-                    host_value = Some(value);
-                    self.frames.clear();
-                    self.stack.clear();
-                }
-                InterpretResult::RuntimeError(error) => {
-                    self.abandon_tasks();
-                    return InterpretResult::RuntimeError(error);
-                }
-                InterpretResult::CompileError => return InterpretResult::CompileError,
-            }
-
-            while self.ready.is_empty() && self.reactor.has_pending() {
-                let Some(finished) = self.reactor.wait() else {
-                    break;
-                };
-                let result = match finished.result {
-                    Ok(value) => from_host(value, &finished.weave, &self.host_signs, "result"),
-                    Err(message) => Err(message),
-                };
-                self.settle_promise(&finished.promise, result);
-            }
-
-            let Some(task) = self.ready.pop_front() else {
-                if self.parked.is_empty() {
-                    return match host_value {
-                        Some(value) => InterpretResult::Returned(value),
-                        None => InterpretResult::InterpretOk,
-                    };
-                }
-                let error = RuntimeError::new(format!(
-                    "{} task(s) are biding on promises that will never be fulfilled.",
-                    self.parked.len()
-                ));
-                self.abandon_tasks();
-                return InterpretResult::RuntimeError(error);
-            };
-
-            self.current_task = task.id;
-            self.frames = task.frames;
-            self.stack = task.stack;
-
-            outcome = match task.broken {
-                Some(msg) => {
-                    InterpretResult::RuntimeError(self.error_here(format!("A promise was broken.\n{}", msg)))
-                }
-                None => self.execute(),
-            };
-        }
-    }
-
-    fn park_current_task(&mut self) {
-        let task = Task {
-            id: self.current_task,
-            frames: std::mem::take(&mut self.frames),
-            stack: std::mem::take(&mut self.stack),
-            broken: None,
-        };
-        self.parked.insert(task.id, task);
-    }
-
-    fn abandon_tasks(&mut self) {
-        self.ready.clear();
-        self.parked.clear();
-        self.reactor.clear();
-    }
-
-    /// Queues a new task that runs `spell` and returns the promise it will fulfil.
-    fn spawn_long_task(&mut self, spell: Rc<ClosureObject>, arg_start: usize) -> PromiseRef {
-        let mut stack = Vec::new();
-        for upvalue in &spell.upvalues {
-            stack.push(upvalue.closed.borrow().clone());
-        }
-        for i in 0..spell.spell.arity as usize {
-            stack.push(self.stack[arg_start + i].clone());
-        }
-
-        let promise = new_promise();
-        let frame = CallFrame {
-            ip: 0,
-            closure: spell,
-            return_target: ReturnTarget::Promise(promise.clone()),
-            reg_base: 0,
-            upvalue_mappings: vec![],
-        };
-
-        let id = self.next_task_id;
-        self.next_task_id += 1;
-        self.ready.push_back(Task {
-            id,
-            frames: vec![frame],
-            stack,
-            broken: None,
-        });
-
-        promise
-    }
-
-    /// Fulfils or breaks a promise and wakes every task biding on it.
-    fn settle_promise(&mut self, promise: &PromiseRef, result: Result<Value, String>) {
-        let settled = match &result {
-            Ok(value) => PromiseState::Fulfilled(value.clone()),
-            Err(msg) => PromiseState::Broken(msg.clone()),
-        };
-        let PromiseState::Pending { waiters } = promise.replace(settled) else {
-            return;
-        };
-
-        for waiter in waiters {
-            let Some(mut task) = self.parked.remove(&waiter.task) else {
-                continue;
-            };
-            match &result {
-                Ok(value) => {
-                    if waiter.dest >= task.stack.len() {
-                        task.stack.resize(waiter.dest + 1, Value::Emptiness);
-                    }
-                    task.stack[waiter.dest] = value.clone();
-                }
-                Err(msg) => task.broken = Some(msg.clone()),
-            }
-            self.ready.push_back(task);
-        }
-    }
-
     /// Runs the current task until it finishes, fails or suspends.
     fn execute(&mut self) -> InterpretResult {
         if self.frames.is_empty() {
@@ -490,12 +290,17 @@ impl EiraVM {
             }
             let base = frame!().reg_base;
             if frame!().ip >= frame!().closure.spell.bytecode.len() {
-                fail!("Execution ran past the end of the bytecode. This is a compiler bug, please report it.");
+                fail!(
+                    "Execution ran past the end of the bytecode. This is a compiler bug, please report it."
+                );
             }
             let byte = frame!().read_byte();
             let op = match OpCode::try_from(byte) {
                 Ok(op) => op,
-                Err(_) => fail!("Invalid opcode {} encountered. The bytecode is corrupted.", byte),
+                Err(_) => fail!(
+                    "Invalid opcode {} encountered. The bytecode is corrupted.",
+                    byte
+                ),
             };
             // instruction_count += 1;
             match op {
@@ -516,7 +321,8 @@ impl EiraVM {
                             s
                         }
                         _ => {
-                            let msg = format!("Concatenation needs 2 texts! Got {:?} and {:?}", v1, v2);
+                            let msg =
+                                format!("Concatenation needs 2 texts! Got {:?} and {:?}", v1, v2);
                             fail!("{}", msg);
                         }
                     };
@@ -571,7 +377,8 @@ impl EiraVM {
                     match cval {
                         Value::Closure(c) => {
                             // Eagerly bind upvalues: capture from current frame into a fresh ClosureObject
-                            let mut new_upvalues: Vec<UpValue> = Vec::with_capacity(c.upvalues.len());
+                            let mut new_upvalues: Vec<UpValue> =
+                                Vec::with_capacity(c.upvalues.len());
                             for u in c.upvalues.iter() {
                                 let captured = self
                                     .stack
@@ -667,7 +474,9 @@ impl EiraVM {
                     let offset = frame!().read_u16();
                     match frame!().ip.checked_sub(offset as usize) {
                         Some(ip) => frame!().ip = ip,
-                        None => fail!("Loop jumped before the start of the bytecode. This is a compiler bug, please report it."),
+                        None => fail!(
+                            "Loop jumped before the start of the bytecode. This is a compiler bug, please report it."
+                        ),
                     }
                 }
                 OpCode::Halt => {
@@ -787,7 +596,8 @@ impl EiraVM {
                     let schema = match get_register!(base, value) {
                         Value::SignSchema(sc) => sc.clone(),
                         other => {
-                            let msg = format!("Expected a sign schema to draw from, got {:?}.", other);
+                            let msg =
+                                format!("Expected a sign schema to draw from, got {:?}.", other);
                             fail!("{}", msg);
                         }
                     };
@@ -804,7 +614,9 @@ impl EiraVM {
 
                     let result = match get_register!(base, sign_reg) {
                         Value::Sign(s) => s.borrow_mut().set_field(field_name_idx as usize, val),
-                        Value::Emptiness => Err("Cannot set a field on an empty value.".to_string()),
+                        Value::Emptiness => {
+                            Err("Cannot set a field on an empty value.".to_string())
+                        }
                         other => Err(format!("SET_FIELD needs a 'Sign' value, got {:?}.", other)),
                     };
                     if let Err(e) = result {
@@ -893,12 +705,20 @@ impl EiraVM {
 
                     if let Some(cap) = d.capacity {
                         if idx >= cap {
-                            fail!("Index out of bounds while adding element to a deck. Tried to add at {} while deck capacity is {}.", idx, cap);
+                            fail!(
+                                "Index out of bounds while adding element to a deck. Tried to add at {} while deck capacity is {}.",
+                                idx,
+                                cap
+                            );
                         }
                     }
 
                     if idx > len {
-                        fail!("Index out of bounds while adding element to a deck. Tried to add at {} while deck size is {}.", idx, len);
+                        fail!(
+                            "Index out of bounds while adding element to a deck. Tried to add at {} while deck size is {}.",
+                            idx,
+                            len
+                        );
                     } else if idx == len {
                         d.items.borrow_mut().push(val);
                     } else {
@@ -935,9 +755,15 @@ impl EiraVM {
                     let limit = frame!().read_constant().extract_number();
                     let hint = frame!().read_u16() as usize;
                     let Some(limit) = limit else {
-                        fail!("Vault capacity constant is not a number. This is a compiler bug, please report it.");
+                        fail!(
+                            "Vault capacity constant is not a number. This is a compiler bug, please report it."
+                        );
                     };
-                    let limit = if limit < 0.0 { None } else { Some(limit as usize) };
+                    let limit = if limit < 0.0 {
+                        None
+                    } else {
+                        Some(limit as usize)
+                    };
                     match crate::values::vault::VaultObject::new(limit, hint) {
                         Ok(v) => set_register!(base, dest, Value::Vault(Rc::new(v))),
                         Err(e) => fail!("{}", e),
@@ -1055,7 +881,9 @@ impl EiraVM {
                         Value::Deck(d) => IteratorObject {
                             state: IteratorState::Deck { deck: d, index: 0 },
                         },
-                        _ => fail!("GetIterator: Iterator for Value is not defined (not a Range or Deck)."),
+                        _ => fail!(
+                            "GetIterator: Iterator for Value is not defined (not a Range or Deck)."
+                        ),
                     };
 
                     set_register!(base, dest, Value::Iterator(Rc::new(RefCell::new(iter))));
@@ -1107,7 +935,9 @@ impl EiraVM {
                     let _args_count = frame!().read_byte();
 
                     let Some(host_import) = self.host_imports.get(import) else {
-                        fail!("HostCast refers to a missing import. This is a compiler bug, please report it.");
+                        fail!(
+                            "HostCast refers to a missing import. This is a compiler bug, please report it."
+                        );
                     };
                     // The host registry is not wired in yet, so nothing can answer.
                     let msg = format!(

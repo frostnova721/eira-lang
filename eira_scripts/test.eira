@@ -1,3 +1,14 @@
-forge ethereal spell hi();
+tether "test2.eira" bind a;
 
-hi();
+sign Freaky {
+
+}
+
+attune Freaky {
+    spell nihao() {
+        chant "nihao!";
+    }
+}
+
+bind f = ~Freaky with {};
+f.nihao();

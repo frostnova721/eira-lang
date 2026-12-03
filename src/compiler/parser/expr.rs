@@ -188,9 +188,9 @@ impl Parser {
             }
 
             self.consume(
-            TokenType::ParenRight,
-            &format!("Expected the ')' after {}'s reagents", token.lexeme),
-        );
+                TokenType::ParenRight,
+                &format!("Expected the ')' after {}'s reagents", token.lexeme),
+            );
         }
 
         Ok(Expr::Cast {
@@ -270,6 +270,10 @@ impl Parser {
                 TokenType::BraceRight,
                 "Expected '}' after defining the marks for the sign!",
             );
+        } else {
+            self.throw_error_at_current(
+                "Expected 'with' after the sign name to define the marks for the sign!",
+            );
         }
 
         Ok(Expr::Draw {
@@ -294,14 +298,22 @@ impl Parser {
             if !self.check(TokenType::BraceRight) {
                 loop {
                     let key = self.expression()?;
-                    self.consume(TokenType::Colon, "Expected ':' between Vault key and value.");
+                    self.consume(
+                        TokenType::Colon,
+                        "Expected ':' between Vault key and value.",
+                    );
                     let value = self.expression()?;
                     entries.push((key, value));
-                    if !self.match_token(TokenType::Comma) || self.check(TokenType::BraceRight) { break; }
+                    if !self.match_token(TokenType::Comma) || self.check(TokenType::BraceRight) {
+                        break;
+                    }
                 }
             }
             self.consume(TokenType::BraceRight, "Expected '}' after Vault entries.");
-            return Ok(Expr::Vault { entries, token: var_name });
+            return Ok(Expr::Vault {
+                entries,
+                token: var_name,
+            });
         }
 
         // if a '=' is found after the variable name, it should be a assignment
