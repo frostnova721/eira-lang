@@ -15,11 +15,11 @@ impl WeaveAnalyzer<'_> {
 
             if let Some(expected) = expected_weave {
                 if !expected.accepts(weave) {
+                    let (expected_name, got_name) = expected.names_against(weave);
                     self.error(
                         &format!(
-                            "The weave of the variable '{}' does not match the expected weave '{}'",
-                            name.lexeme,
-                            expected.get_name()
+                            "The weave of the variable '{}' does not match the expected weave '{}', got '{}'",
+                            name.lexeme, expected_name, got_name
                         ),
                         name,
                     );

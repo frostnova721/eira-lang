@@ -72,12 +72,11 @@ impl WeaveAnalyzer<'_> {
                     if expected_weave.accepts(&actual_weave) || actual_weave == Weave::Empty || actual_weave == **inner {
                         // valid release
                     } else {
+                        let (expected_name, got_name) = expected_weave.names_against(&actual_weave);
                         self.error(
                             &format!(
                                 "The spell '{}' was expected to release '{}' but '{}' was released",
-                                curr_spell_name,
-                                expected_weave.get_name(),
-                                actual_weave.get_name()
+                                curr_spell_name, expected_name, got_name
                             ),
                             token,
                         );
@@ -86,12 +85,11 @@ impl WeaveAnalyzer<'_> {
                 }
                 _ => {
                     if !expected_weave.accepts(&actual_weave) {
+                        let (expected_name, got_name) = expected_weave.names_against(&actual_weave);
                         self.error(
                             &format!(
                                 "The spell '{}' was expected to release '{}' but '{}' was released",
-                                curr_spell_name,
-                                expected_weave.get_name(),
-                                actual_weave.get_name()
+                                curr_spell_name, expected_name, got_name
                             ),
                             token,
                         );

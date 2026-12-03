@@ -93,6 +93,7 @@ pub struct AttunedSpell {
 /// Represents the compile time information of a Sign, which is used for type checking and other compile time analyses
 #[derive(Debug, Clone, PartialEq)]
 pub struct SignInfo {
+    pub id: String, // like "eira.math.Coordinate"
     pub schema: SignSchema,
     pub marks: HashMap<String, Weave>,
     pub attunements: HashMap<String, AttunedSpell>, // maps to method name -> global name

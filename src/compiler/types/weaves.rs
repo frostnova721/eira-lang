@@ -79,12 +79,35 @@ impl Weave {
         }
     }
 
+    /// The name shown in messages. Signs use their own name: `Sign<Response>`.
     pub fn get_name(&self) -> String {
+        self.name(false)
+    }
+
+    /// Like `get_name`, but signs show their full id: `Sign<sdk.net.Response>`.
+    pub fn get_full_name(&self) -> String {
+        self.name(true)
+    }
+
+    /// Names `self` and `other` for a message about a mismatch between them. When two
+    /// different weaves would print the same (two signs called `Response` from different
+    /// scrolls), both are shown with full ids so they can be told apart.
+    pub fn names_against(&self, other: &Weave) -> (String, String) {
+        let mine = self.get_name();
+        let theirs = other.get_name();
+        if mine == theirs && self != other {
+            (self.get_full_name(), other.get_full_name())
+        } else {
+            (mine, theirs)
+        }
+    }
+
+    fn name(&self, full: bool) -> String {
         match self {
             Weave::Vault(key, value, limit) => format!(
                 "Vault<{}, {}{}>",
-                key.get_name(),
-                value.get_name(),
+                key.name(full),
+                value.name(full),
                 limit.map(|n| format!(", {n}")).unwrap_or_default()
             ),
             Weave::Num => "Num".to_string(),
@@ -92,17 +115,19 @@ impl Weave {
             Weave::Truth => "Truth".to_string(),
             Weave::Empty => "Empty".to_string(),
             Weave::Spell { .. } => "Spell".to_string(),
-            Weave::Sign(name) => format!("Sign<{}>", name),
+            // a sign's id is qualified (`sdk.net.Response`)
+            Weave::Sign(id) if full => format!("Sign<{}>", id),
+            Weave::Sign(id) => format!("Sign<{}>", id.rsplit('.').next().unwrap_or(id)),
             Weave::Deck(inner, length) => {
                 let str = if length.is_some() {
                     &format!(", {}", length.unwrap())
                 } else {
                     ""
                 };
-                return format!("Deck<{}{}>", inner.get_name(), str);
+                return format!("Deck<{}{}>", inner.name(full), str);
             }
-            Weave::Maybe(base) => format!("Maybe<{}>", base.get_name()),
-            Weave::Promise(inner) => format!("Promise<{}>", inner.get_name()),
+            Weave::Maybe(base) => format!("Maybe<{}>", base.name(full)),
+            Weave::Promise(inner) => format!("Promise<{}>", inner.name(full)),
             Weave::Module(name) => format!("Module<{}>", name),
             Weave::Range => "Range".to_string(),
             Weave::Cursed => "Cursed".to_string(),
@@ -180,5 +205,41 @@ impl Weaver {
                 base.get_name()
             ))),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sign(id: &str) -> Weave {
+        Weave::Sign(id.to_string())
+    }
+
+    #[test]
+    fn signs_show_their_own_name() {
+        assert_eq!(sign("sdk.net.Response").get_name(), "Sign<Response>");
+        assert_eq!(sign("Box").get_name(), "Sign<Box>");
+        assert_eq!(sign("sdk.net.Response").get_full_name(), "Sign<sdk.net.Response>");
+    }
+
+    #[test]
+    fn different_names_stay_short() {
+        let (a, b) = Weave::Num.names_against(&sign("sdk.net.Response"));
+        assert_eq!((a.as_str(), b.as_str()), ("Num", "Sign<Response>"));
+    }
+
+    #[test]
+    fn same_looking_signs_show_full_ids() {
+        let (a, b) = sign("a.Response").names_against(&sign("b.Response"));
+        assert_eq!((a.as_str(), b.as_str()), ("Sign<a.Response>", "Sign<b.Response>"));
+    }
+
+    #[test]
+    fn same_looking_signs_inside_other_weaves_show_full_ids() {
+        let a = Weave::Deck(Box::new(sign("a.Response")), None);
+        let b = Weave::Deck(Box::new(sign("b.Response")), None);
+        let (a, b) = a.names_against(&b);
+        assert_eq!((a.as_str(), b.as_str()), ("Deck<Sign<a.Response>>", "Deck<Sign<b.Response>>"));
     }
 }

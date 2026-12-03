@@ -95,11 +95,11 @@ impl WeaveAnalyzer<'_> {
 
             if let Some(expected) = expected_weave {
                 if !expected.accepts(&spell_info.cast_weave()) {
+                    let (expected_name, got_name) = expected.names_against(&spell_info.cast_weave());
                     self.error(
                                     &format!(
-                                        "The release weave of spell '{}' does not match the expected weave '{}'",
-                                        method_symbol.name,
-                                        expected.get_name()
+                                        "The release weave of spell '{}' does not match the expected weave '{}', got '{}'",
+                                        method_symbol.name, expected_name, got_name
                                     ),
                                     token.clone(),
                                 );
@@ -119,7 +119,17 @@ impl WeaveAnalyzer<'_> {
                     Some(&spell_info.reagents.get(i+1).unwrap().weave),
                 )?;
                 if !spell_info.reagents[i + 1].weave.accepts(&w_r.weave()) {
-                    self.error("Method argument has the wrong weave.", token.clone());
+                    let (expected_name, got_name) =
+                        spell_info.reagents[i + 1].weave.names_against(&w_r.weave());
+                    self.error(
+                        &format!(
+                            "The reagent #{} was expected to be {}, but got {}",
+                            i + 1,
+                            expected_name,
+                            got_name
+                        ),
+                        token.clone(),
+                    );
                     return Ok(WovenExpr::Cursed { span: None });
                 }
                 final_reagents.push(w_r);
@@ -311,11 +321,11 @@ impl WeaveAnalyzer<'_> {
 
         if let Some(expected) = expected_weave {
             if !expected.accepts(&spell_info.cast_weave()) {
+                let (expected_name, got_name) = expected.names_against(&spell_info.cast_weave());
                 self.error(
                     &format!(
-                        "The release weave of spell '{}' does not match the expected weave '{}'",
-                        spell_info.name,
-                        expected.get_name()
+                        "The release weave of spell '{}' does not match the expected weave '{}', got '{}'",
+                        spell_info.name, expected_name, got_name
                     ),
                     token,
                 );
@@ -329,12 +339,13 @@ impl WeaveAnalyzer<'_> {
             let expected_reagent = &spell_info.reagents[i];
             let w_r = self.analyze_expression(r, Some(&expected_reagent.weave))?;
             if !expected_reagent.weave.accepts(&w_r.weave()) {
+                let (expected_name, got_name) = expected_reagent.weave.names_against(&w_r.weave());
                 self.error(
                     &format!(
                         "The reagent #{} was expected to be {}, but got {}",
                         i + 1,
-                        expected_reagent.weave.get_name(),
-                        w_r.weave().get_name()
+                        expected_name,
+                        got_name
                     ),
                     token.clone(),
                 );

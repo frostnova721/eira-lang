@@ -29,10 +29,11 @@ impl WeaveAnalyzer<'_> {
 
                     if let Some(expected_weave) = expected_weave {
                         if !expected_weave.accepts(&weave) {
+                            let (expected_name, got_name) = expected_weave.names_against(&weave);
                             self.error(
                                 &format!(
-                                    "The weave of the value being assigned does not match the expected weave '{}'",
-                                    expected_weave.get_name()
+                                    "The weave of the value being assigned does not match the expected weave '{}', got '{}'",
+                                    expected_name, got_name
                                 ),
                                 name,
                             );

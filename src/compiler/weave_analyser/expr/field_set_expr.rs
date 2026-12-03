@@ -54,20 +54,9 @@ impl WeaveAnalyzer<'_> {
             }
         };
 
-        let Some(sign_symbol) = self.symbol_table.resolve(sign_name) else {
+        let Some(sign_info) = self.sign_by_id(sign_name) else {
             self.error(
-                &format!(
-                    "The sign '{}' was not found across the eira realms!",
-                    sign_name
-                ),
-                w_material_token,
-            );
-            return Ok(WovenExpr::Cursed { span: None });
-        };
-
-        let Some(sign_info) = sign_symbol.kind.borrow().get_sign_info() else {
-            self.error(
-                &format!("'{}' is not a sign!", sign_symbol.name),
+                &format!("'{}' is not a sign!", sign_name),
                 w_material_token,
             );
             return Ok(WovenExpr::Cursed { span: None });

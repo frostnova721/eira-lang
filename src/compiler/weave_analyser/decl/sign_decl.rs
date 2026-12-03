@@ -30,7 +30,10 @@ impl WeaveAnalyzer<'_> {
 
         let visibility = visibility.unwrap_or(Visibility::default());
 
+        let id = self.qualified_name(&name.lexeme);
+
         let mut sign_info = SignInfo {
+            id: id.clone(),
             schema: SignSchema::new(name.lexeme.clone()),
             marks: HashMap::new(),
             attunements: HashMap::new(),
@@ -38,7 +41,7 @@ impl WeaveAnalyzer<'_> {
 
         let symbol = self.symbol_table.define_sign(
             name.lexeme.clone(),
-            Weave::Sign(name.lexeme.clone()),
+            Weave::Sign(id.clone()),
             sign_info.clone(),
             None,
             self.symbol_table.get_current_scope_size(),
@@ -79,8 +82,11 @@ impl WeaveAnalyzer<'_> {
             sign_info.schema.add_field(m.name.lexeme);
         }
 
+        self.context.signs.insert(id, sign_info.clone());
+
         let new_symbol = Symbol {
             name: symbol.name,
+            global_name: symbol.global_name,
             weave: symbol.weave,
             depth: symbol.depth,
             kind: RefCell::new(SymbolKind::Sign(sign_info)),

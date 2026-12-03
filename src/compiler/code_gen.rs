@@ -1504,7 +1504,7 @@ impl CodeGen {
     /// freed. Globals are stored by name.
     fn declare_symbol(&mut self, symbol: &Symbol, src_reg: u8, start: u8) -> GenResult<()> {
         if symbol.depth == 0 {
-            let c_ind = self.add_constant(Value::String(symbol.name.clone().into()))?;
+            let c_ind = self.add_constant(Value::String(symbol.global_name.clone().into()))?;
             self.instructions.push(Instruction::SetGlobal {
                 src_reg,
                 const_index: c_ind,
@@ -1558,7 +1558,7 @@ impl CodeGen {
                 });
             }
         } else {
-            let c_ind = self.add_constant(Value::String(symbol.name.into()))?;
+            let c_ind = self.add_constant(Value::String(symbol.global_name.into()))?;
             self.instructions.push(Instruction::SetGlobal {
                 src_reg,
                 const_index: c_ind,
@@ -1579,7 +1579,7 @@ impl CodeGen {
             Ok(self.local_register(symbol.depth, symbol.slot_idx))
         } else {
             let dest = self.get_next_register()?;
-            let const_idx = self.add_constant(Value::String(symbol.name.clone().into()))?;
+            let const_idx = self.add_constant(Value::String(symbol.global_name.clone().into()))?;
             self.instructions.push(Instruction::GetGlobal {
                 dest: dest,
                 const_index: const_idx,

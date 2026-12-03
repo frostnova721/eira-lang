@@ -8,6 +8,8 @@ use crate::{
 pub struct SymbolTable {
     scopes: Vec<HashMap<String, Symbol>>,
     exported_symbols: Vec<String>,
+    /// Dotted path of the scroll this table belongs to. Empty for the main scroll.
+    scroll_path: String,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -44,6 +46,9 @@ impl SymbolKind {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Symbol {
     pub name: String,
+    /// The VM global a top-level symbol lives in: `lib.make` for `make` in a tethered scroll,
+    /// so two scrolls can both declare `make`. Equal to `name` everywhere else.
+    pub global_name: String,
     pub weave: Weave,
     pub depth: usize,
     pub kind: RefCell<SymbolKind>,
@@ -59,6 +64,22 @@ impl SymbolTable {
         SymbolTable {
             scopes: scopes,
             exported_symbols: vec![],
+            scroll_path: String::new(),
+        }
+    }
+
+    pub fn set_scroll_path(&mut self, scroll_path: String) {
+        self.scroll_path = scroll_path;
+    }
+
+    /// The VM global for a name declared at `depth`. Only top-level names of tethered
+    /// scrolls are qualified; names the analyzer already qualified (methods) are kept.
+    fn global_name_for(&self, name: &str, depth: usize) -> String {
+        let prefix = format!("{}.", self.scroll_path);
+        if depth != 0 || self.scroll_path.is_empty() || name.starts_with(&prefix) {
+            name.to_string()
+        } else {
+            format!("{}{}", prefix, name)
         }
     }
 
@@ -136,9 +157,12 @@ impl SymbolTable {
             self.exported_symbols.push(name.clone());
         }
 
+        let global_name = self.global_name_for(&name, depth);
+
         if let Some(scope) = self.scopes.last_mut() {
             let symbol = Symbol {
                 name: name.clone(),
+                global_name,
                 weave: weave,
                 depth: depth,
                 parent: parent,
@@ -157,10 +181,12 @@ impl SymbolTable {
         }
     }
 
-    /// Adds the symbol to ST without adding to export table
+    /// Adds the symbol to ST without adding to export table.
+    /// `global_name` stays the original's, so the import reads the same VM global.
     pub fn import_symbol(
         &mut self,
         name: String,
+        global_name: String,
         weave: Weave,
         kind: SymbolKind,
         parent: Option<Rc<Symbol>>,
@@ -172,6 +198,7 @@ impl SymbolTable {
         if let Some(scope) = self.scopes.last_mut() {
             let symbol = Symbol {
                 name: name.clone(),
+                global_name,
                 weave: weave,
                 depth: depth,
                 parent: parent,

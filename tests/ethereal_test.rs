@@ -127,7 +127,7 @@ fn promise_release_makes_the_cast_async() {
     assert_eq!(import_names(&code), vec!["sdk.net.get"]);
     assert_eq!(
         code.host_imports[0].release,
-        Weave::Promise(Box::new(Weave::Sign("Response".to_string())))
+        Weave::Promise(Box::new(Weave::Sign("sdk.net.Response".to_string())))
     );
 }
 

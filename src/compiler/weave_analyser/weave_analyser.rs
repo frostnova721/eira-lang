@@ -1,15 +1,29 @@
 use std::path::PathBuf;
 
 use crate::{
-    Value::{self}, compiler::{
-        Expr, Stmt, WovenExpr, WovenStmt, ast::decl::{Decl, WovenDecl}, diagnostics::{Augury, CompilationPhase, SourceLocation}, parser::types::ParsedWeave, scanner::Token, strand::{
+    Value::{self},
+    compiler::{
+        Expr, Stmt, WovenExpr, WovenStmt,
+        ast::decl::{Decl, WovenDecl},
+        diagnostics::{Augury, CompilationPhase, SourceLocation},
+        parser::types::ParsedWeave,
+        scanner::Token,
+        strand::{
             ADDITIVE_STRAND, CALLABLE_STRAND, CONCATINABLE_STRAND, CONDITIONAL_STRAND,
             DIVISIVE_STRAND, EQUATABLE_STRAND, INDEXIVE_STRAND, ITERABLE_STRAND, MAYBE_STRAND,
             MULTIPLICATIVE_STRAND, NO_STRAND, ORDINAL_STRAND, SUBTRACTIVE_STRAND,
-        }, symbol_table::{Symbol, SymbolTable}, token_type::TokenType, weave_analyser::{
-            WeaveAnalyzerContext, control_flow::{Exits, decl_token, declaration_exits, exits, stmt_token, unreachable_reason},
-        }, weaves::{Weave, Weaver},
-    }, values::spell::UpValue,
+        },
+        symbol_table::{Symbol, SymbolTable},
+        token_type::TokenType,
+        weave_analyser::{
+            WeaveAnalyzerContext,
+            control_flow::{
+                Exits, decl_token, declaration_exits, exits, stmt_token, unreachable_reason,
+            },
+        },
+        weaves::{Weave, Weaver},
+    },
+    values::{sign::SignInfo, spell::UpValue},
 };
 
 #[derive(Debug, Clone)]
@@ -73,6 +87,12 @@ impl<'a> WeaveAnalyzer<'a> {
 
     pub fn get_symbol_table(&self) -> &SymbolTable {
         &self.symbol_table
+    }
+
+    /// Marks this analyzer as analyzing a tethered scroll, so its names get qualified.
+    pub(super) fn set_scroll_path(&mut self, scroll_path: String) {
+        self.symbol_table.set_scroll_path(scroll_path.clone());
+        self.scroll_path = scroll_path;
     }
 
     pub(super) fn error(&mut self, msg: &str, token: Token) {
@@ -675,11 +695,16 @@ impl<'a> WeaveAnalyzer<'a> {
                 };
 
                 if symbol.kind.borrow().get_sign_info().is_some() {
-                    Some(Weave::Sign(name.to_owned()))
+                    Some(symbol.weave.clone())
                 } else {
                     None
                 }
             }
         }
+    }
+
+    /// Get the SignInfo of a sign by its id, irrespective of the current scope. Returns None if the sign is not found.
+    pub(super) fn sign_by_id(&self, id: &str) -> Option<SignInfo> {
+        self.context.signs.get(id).cloned()
     }
 }

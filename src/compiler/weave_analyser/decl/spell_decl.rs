@@ -37,7 +37,7 @@ impl WeaveAnalyzer<'_> {
         }
 
         let host_name = if is_ethereal {
-            Some(self.host_name_for(&name.lexeme))
+            Some(self.qualified_name(&name.lexeme))
         } else {
             None
         };
@@ -93,8 +93,31 @@ impl WeaveAnalyzer<'_> {
             release: Box::new(ret_weave.clone()),
         };
 
-        let spell_name = match attuned_to.as_ref() {
-            Some(attuned) => format!("{}:{}", attuned.lexeme, name.lexeme),
+        // A method's sign, found by the name written after `attune`.
+        let attuned_sign = match attuned_to.as_ref() {
+            Some(sign) => {
+                let sign_info = self
+                    .symbol_table
+                    .resolve(&sign.lexeme)
+                    .and_then(|symbol| symbol.kind.borrow().get_sign_info());
+                let Some(sign_info) = sign_info else {
+                    self.error(
+                        &format!(
+                            "'{}' is not a sign. Attunement can only be done on signs.",
+                            sign.lexeme
+                        ),
+                        sign.clone(),
+                    );
+                    return Ok(WovenDecl::Cursed { span: None });
+                };
+                Some(sign_info)
+            }
+            None => None,
+        };
+
+        // Methods are named after their sign's id, so two scrolls can each attune `Box:show`.
+        let spell_name = match &attuned_sign {
+            Some(sign_info) => format!("{}:{}", sign_info.id, name.lexeme),
             None => name.lexeme.clone(),
         };
 
@@ -131,62 +154,39 @@ impl WeaveAnalyzer<'_> {
 
         let upvals_saved = std::mem::take(&mut self.current_upvalues);
 
-        if let Some(sign) = attuned_to {
-            let sign_lexeme = &sign.lexeme;
-            let name_lexeme = &name.lexeme;
-            let method_name = format!("{}:{}", sign_lexeme, name_lexeme);
-
-            {
-                let Some(s) = self.symbol_table.resolve(sign_lexeme).cloned() else {
-                    self.error(
-                        &format!(
-                            "No symbol found across the eira realms with the name '{}'.",
-                            sign_lexeme
-                        ),
-                        sign.clone(),
-                    );
-                    return Ok(WovenDecl::Cursed { span: None });
-                };
-
-                let attune_result: Result<(), String> = {
-                    let mut kind = s.kind.borrow_mut();
-
-                    match &mut *kind {
-                        SymbolKind::Sign(si) => {
-                            if si.attunements.contains_key(&name.lexeme) {
-                                Err(format!(
-                                    "The sign '{}' is already attuned to a spell named '{}', Try renaming the spell.",
-                                    sign_lexeme, name_lexeme
-                                ))
-                            } else {
-                                let attuned = AttunedSpell {
-                                    method_name: method_name.clone(),
-                                    visibility: visibility.clone(),
-                                    is_static: false,
-                                };
-
-                                si.attunements.insert(name_lexeme.clone(), attuned);
-                                Ok(())
-                            }
-                        }
-                        _ => Err(format!(
-                            "'{}' is not a sign. Attunement can only be done on signs.",
-                            sign_lexeme
-                        )),
-                    }
-                };
-
-                if let Err(msg) = attune_result {
-                    self.error(&msg, sign.clone());
-                    return Ok(WovenDecl::Cursed { span: None });
-                }
-
-                self.symbol_table.modify_symbol(s);
+        if let (Some(sign), Some(sign_info)) = (&attuned_to, &attuned_sign) {
+            let already_attuned = match self.context.signs.get(&sign_info.id) {
+                Some(entry) => entry.attunements.contains_key(&name.lexeme),
+                None => false,
+            };
+            if already_attuned {
+                self.error(
+                    &format!(
+                        "The sign '{}' is already attuned to a spell named '{}', Try renaming the spell.",
+                        sign.lexeme, name.lexeme
+                    ),
+                    sign.clone(),
+                );
+                return Ok(WovenDecl::Cursed { span: None });
             }
+
+            // The program-wide sign table is what field and method lookups read.
+            if let Some(entry) = self.context.signs.get_mut(&sign_info.id) {
+                entry.attunements.insert(
+                    name.lexeme.clone(),
+                    AttunedSpell {
+                        method_name: spell_name.clone(),
+                        visibility: visibility.clone(),
+                        is_static: false,
+                    },
+                );
+            }
+
+            let ego_weave = Weave::Sign(sign_info.id.clone());
 
             self.symbol_table.define_variable(
                 "ego".to_string(),
-                Weave::Sign(sign_lexeme.clone()),
+                ego_weave.clone(),
                 false,
                 self.spell_slot_counter,
                 None,
@@ -196,7 +196,7 @@ impl WeaveAnalyzer<'_> {
             self.spell_slot_counter += 1;
 
             w_reagents.push(WovenReagent {
-                weave: Weave::Sign(sign_lexeme.clone()),
+                weave: ego_weave,
             });
         }
 
@@ -238,6 +238,10 @@ impl WeaveAnalyzer<'_> {
             host_name: host_name.clone(),
         }));
 
+        // Registered before the body, so a method can call itself.
+        if attuned_sign.is_some() {
+            self.context.methods.insert(spell_name.clone(), stub_symbol.clone());
+        }
         self.symbol_table.modify_symbol(stub_symbol);
 
         let prev_realm = self.current_realm.clone();
@@ -328,6 +332,10 @@ impl WeaveAnalyzer<'_> {
             )
             .unwrap();
 
+        if attuned_sign.is_some() {
+            self.context.methods.insert(spell_name.clone(), symbol.clone());
+        }
+
         Ok(WovenDecl::Spell {
             name: name,
             reagents: w_reagents,
@@ -336,9 +344,9 @@ impl WeaveAnalyzer<'_> {
         })
     }
 
-    /// The name the host provides an ethereal spell under: the scroll's tether path,
-    /// then the spell's name. Spells in the main scroll use their bare name.
-    pub(crate) fn host_name_for(&self, spell: &str) -> String {
+    /// A name qualified by the scroll it is declared in: `sdk.net.Response`, `provins.network.get`.
+    /// Names in the main scroll stay bare. Used for sign ids and ethereal spells' host names.
+    pub(crate) fn qualified_name(&self, spell: &str) -> String {
         if self.scroll_path.is_empty() {
             spell.to_string()
         } else {

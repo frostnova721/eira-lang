@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use crate::{compiler::compiler::CompileState, project::config::Project};
+use crate::{compiler::{compiler::CompileState, symbol_table::Symbol}, project::config::Project, values::sign::SignInfo};
 
 pub mod decl;
 pub mod expr;
@@ -21,6 +21,12 @@ pub struct WeaveAnalyzerContext {
 
     // This flag indicates whether the analyzer is running in import mode or not.
     pub import_mode: bool,
+
+    // Every sign in the program, mapped by an id like "eira.math.Coordinate"
+    pub signs: HashMap<String, SignInfo>,
+
+    // Every attuned spells, by the qualified name of the spell, like "eira.math.Coordinate:add"
+    pub methods: HashMap<String, Symbol>,
 }
 
 impl WeaveAnalyzerContext {
@@ -30,6 +36,8 @@ impl WeaveAnalyzerContext {
             project,
             import_mode,
             tethered_scrolls: HashMap::new(),
+            methods: HashMap::new(),
+            signs: HashMap::new(),
         }
     }
 }

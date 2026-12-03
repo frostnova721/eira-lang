@@ -168,6 +168,7 @@ impl WeaveAnalyzer<'_> {
 
             let spell_sym = Symbol {
                 name: global_name.clone(),
+                global_name: global_name.clone(),
                 weave: Weave::Spell {
                     release: Box::new(spell_info.release_weave.clone()),
                 },
@@ -199,7 +200,7 @@ impl WeaveAnalyzer<'_> {
         //     }
         // };
 
-        let Some(sign_symbol) = self.symbol_table.resolve(&target) else {
+        let Some(sign_info) = self.sign_by_id(&target) else {
             self.error(
                 &format!(
                     "The sign '{}' was not found across the eira realms!",
@@ -207,11 +208,6 @@ impl WeaveAnalyzer<'_> {
                 ),
                 property,
             );
-            return Ok(WovenExpr::Cursed { span: None });
-        };
-
-        let Some(sign_info) = sign_symbol.kind.borrow().get_sign_info() else {
-            self.error(&format!("'{}' is not a sign!", sign_symbol.name), property);
             return Ok(WovenExpr::Cursed { span: None });
         };
 
@@ -272,7 +268,7 @@ impl WeaveAnalyzer<'_> {
                 return Ok(WovenExpr::Cursed { span: None });
             }
 
-            let spell_symbol = match self.symbol_table.resolve(&attunement.method_name) {
+            let spell_symbol = match self.context.methods.get(&attunement.method_name) {
                 Some(s) => s.clone(),
                 None => {
                     self.error(

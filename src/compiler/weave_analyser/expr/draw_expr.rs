@@ -91,7 +91,7 @@ impl WeaveAnalyzer<'_> {
         Ok(WovenExpr::Draw {
             marks: w_marks,
             callee: callee.clone(),
-            weave: Weave::Sign(sign_info.schema.name.clone()),
+            weave: Weave::Sign(sign_info.id.clone()),
             sign_symbol: symbol.clone(),
         })
     }
