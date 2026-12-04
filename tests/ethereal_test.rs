@@ -228,7 +228,7 @@ fn casting_without_a_provider_is_a_runtime_error() {
     match vm.start() {
         InterpretResult::RuntimeError(error) => {
             assert!(
-                error.message.contains("The ethereal spell 'double' is not provided by this host."),
+                error.message.contains("'double' is not registered"),
                 "{error}"
             );
         }

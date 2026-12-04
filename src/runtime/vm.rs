@@ -1,6 +1,6 @@
 mod call_frame;
-mod scheduler;
 mod host;
+mod scheduler;
 
 use std::{
     cell::RefCell,
@@ -83,6 +83,8 @@ pub struct EiraVM {
     pub host_signs: SignLayouts,
     /// Ethereal spells the program casts, by `HostCast` index.
     host_imports: Vec<HostImport>,
+
+    host_spells: HashMap<String, host::HostSpell>,
 }
 
 impl EiraVM {
@@ -99,6 +101,7 @@ impl EiraVM {
             reactor: Reactor::new(),
             host_signs: SignLayouts::new(),
             host_imports: compiled_code.host_imports,
+            host_spells: HashMap::new(),
         };
 
         let closure = ClosureObject {
@@ -214,6 +217,11 @@ impl EiraVM {
 
     /// Runs the module and every task it starts until all of them finish.
     pub fn start(&mut self) -> InterpretResult {
+        // verify if every defined host spell has been provided for the runtime
+        match self.verify_host_spells() {
+            Err(msg) => return InterpretResult::RuntimeError(RuntimeError::new(msg)),
+            Ok(()) => {}
+        }
         let first = self.execute();
         self.run_tasks(first)
     }
@@ -929,22 +937,25 @@ impl EiraVM {
                 }
 
                 OpCode::HostCast => {
-                    let _dest = frame!().read_byte();
+                    let dest = frame!().read_byte();
                     let import = frame!().read_u16() as usize;
-                    let _reg_start = frame!().read_byte();
-                    let _args_count = frame!().read_byte();
+                    let reg_start = frame!().read_byte();
+                    let args_count = frame!().read_byte();
 
-                    let Some(host_import) = self.host_imports.get(import) else {
+                    if self.host_imports.get(import).is_none() {
                         fail!(
                             "HostCast refers to a missing import. This is a compiler bug, please report it."
                         );
                     };
-                    // The host registry is not wired in yet, so nothing can answer.
-                    let msg = format!(
-                        "The ethereal spell '{}' is not provided by this host.",
-                        host_import.name
-                    );
-                    fail!("{}", msg);
+
+                    match self.cast_host_spell(
+                        import,
+                        base + reg_start as usize,
+                        args_count,
+                    ) {
+                        Err(msg) => fail!("{}", msg),
+                        Ok(val) => set_register!(base, dest, val),
+                    };
                 }
 
                 OpCode::Bide => {
