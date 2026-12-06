@@ -6,6 +6,11 @@ edition = "2024"
 [profile.release]
 debug = true
 
+[workspace]
+members = [
+    "eira_ffi"
+]
+
 [dependencies]
 num_enum=">=0.7.4"
 serde = { version = "1.0.228", features = ["derive"] }
