@@ -40,6 +40,8 @@ pub enum InterpretResult {
     Returned(Value),
     /// The running task is biding on a pending promise.
     Suspended,
+    /// Waiting for the host to complete a ticket
+    Waiting,
 }
 
 #[derive(Debug)]
@@ -198,7 +200,7 @@ impl EiraVM {
         });
 
         let first = self.execute();
-        let outcome = self.run_tasks(first);
+        let outcome = self.run_tasks(Some(first));
 
         // Clean up temporary invocation state, including on runtime errors.
         // This does not undo mutations to globals or shared objects.
@@ -212,6 +214,9 @@ impl EiraVM {
             InterpretResult::InterpretOk | InterpretResult::Suspended => Err(RuntimeError::new(
                 "Invocation ended without returning to the host.",
             )),
+            InterpretResult::Waiting => Err(RuntimeError::new(
+                "Invocation ended while waiting for a promise to be fulfilled.",
+            )),
         }
     }
 
@@ -223,7 +228,7 @@ impl EiraVM {
             Ok(()) => {}
         }
         let first = self.execute();
-        self.run_tasks(first)
+        self.run_tasks(Some(first))
     }
 
     /// Runs the current task until it finishes, fails or suspends.

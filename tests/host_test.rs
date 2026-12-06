@@ -1,6 +1,6 @@
 mod common;
 
-use std::{thread, time::Duration};
+use std::{cell::RefCell, rc::Rc, thread, time::Duration};
 
 use common::SourceProject;
 use eira::{
@@ -412,4 +412,182 @@ fn a_sign_can_be_passed_to_the_host() {
     run(&mut vm);
 
     assert_eq!(vm.cast("answer", vec![]).unwrap(), text("2 fields"));
+}
+
+// ---------- deferred: the host completes tickets itself ----------
+
+type Tickets = Rc<RefCell<Vec<(u64, Vec<HostValue>)>>>;
+
+/// Registers `name` as deferred, recording each ticket and its reagents.
+fn record_tickets(vm: &mut EiraVM, name: &str) -> Tickets {
+    let tickets: Tickets = Rc::new(RefCell::new(vec![]));
+    let recorded = tickets.clone();
+    vm.register_deferred(name, move |ticket, args| recorded.borrow_mut().push((ticket, args)));
+    tickets
+}
+
+fn expect_waiting(result: InterpretResult) {
+    match result {
+        InterpretResult::Waiting => {}
+        InterpretResult::RuntimeError(error) => panic!("program failed: {error}"),
+        _ => panic!("expected the program to wait for the host"),
+    }
+}
+
+fn expect_done(result: InterpretResult) {
+    match result {
+        InterpretResult::InterpretOk => {}
+        InterpretResult::RuntimeError(error) => panic!("program failed: {error}"),
+        _ => panic!("expected the program to finish"),
+    }
+}
+
+const FETCH_PAGE: &str = r#"
+    ethereal spell fetch(url: Text):: Promise<Text>;
+    mark page: Text = bide fetch("eira.dev");
+    spell answer():: Text { release page; }
+"#;
+
+#[test]
+fn a_deferred_spell_waits_for_the_host_to_complete_it() {
+    let mut vm = vm_for(FETCH_PAGE);
+    let tickets = record_tickets(&mut vm, "fetch");
+
+    expect_waiting(vm.start());
+    let (ticket, args) = tickets.borrow()[0].clone();
+    assert_eq!(args, vec![HostValue::Text("eira.dev".to_string())]);
+
+    vm.complete(ticket, Ok(HostValue::Text("<html>".to_string())));
+    expect_done(vm.resume());
+
+    assert_eq!(vm.cast("answer", vec![]).unwrap(), text("<html>"));
+}
+
+#[test]
+fn resuming_before_completing_keeps_waiting() {
+    let mut vm = vm_for(FETCH_PAGE);
+    let tickets = record_tickets(&mut vm, "fetch");
+
+    expect_waiting(vm.start());
+    expect_waiting(vm.resume());
+
+    let ticket = tickets.borrow()[0].0;
+    vm.complete(ticket, Ok(HostValue::Text("late".to_string())));
+    expect_done(vm.resume());
+}
+
+#[test]
+fn tickets_can_be_completed_in_any_order() {
+    let mut vm = vm_for(
+        r#"
+        ethereal spell fetch(url: Text):: Promise<Text>;
+        bind a = fetch("a");
+        bind b = fetch("b");
+        mark both: Text = bide a + bide b;
+        spell answer():: Text { release both; }
+        "#,
+    );
+    let tickets = record_tickets(&mut vm, "fetch");
+
+    expect_waiting(vm.start());
+    let first = tickets.borrow()[0].0;
+    let second = tickets.borrow()[1].0;
+
+    vm.complete(second, Ok(HostValue::Text("B".to_string())));
+    expect_waiting(vm.resume());
+    vm.complete(first, Ok(HostValue::Text("A".to_string())));
+    expect_done(vm.resume());
+
+    assert_eq!(vm.cast("answer", vec![]).unwrap(), text("AB"));
+}
+
+#[test]
+fn completing_with_an_error_breaks_the_promise() {
+    let mut vm = vm_for(FETCH_PAGE);
+    let tickets = record_tickets(&mut vm, "fetch");
+
+    expect_waiting(vm.start());
+    let ticket = tickets.borrow()[0].0;
+    vm.complete(ticket, Err("connection refused".to_string()));
+
+    match vm.resume() {
+        InterpretResult::RuntimeError(error) => {
+            assert!(error.message.contains("connection refused"), "{error}")
+        }
+        _ => panic!("expected a runtime error"),
+    }
+}
+
+#[test]
+fn unknown_and_repeated_tickets_are_ignored() {
+    let mut vm = vm_for(FETCH_PAGE);
+    let tickets = record_tickets(&mut vm, "fetch");
+
+    expect_waiting(vm.start());
+    let ticket = tickets.borrow()[0].0;
+
+    vm.complete(9999, Ok(HostValue::Text("nobody asked".to_string())));
+    vm.complete(ticket, Ok(HostValue::Text("real".to_string())));
+    vm.complete(ticket, Ok(HostValue::Text("again".to_string())));
+    expect_done(vm.resume());
+
+    assert_eq!(vm.cast("answer", vec![]).unwrap(), text("real"));
+}
+
+#[test]
+fn thread_work_finishes_before_the_vm_waits_for_the_host() {
+    let mut vm = vm_for(
+        r#"
+        ethereal spell nap(ms: Num):: Promise<Num>;
+        ethereal spell fetch(url: Text):: Promise<Text>;
+        bind napping = nap(20);
+        bind fetching = fetch("eira.dev");
+        mark slept: Num = bide napping;
+        mark page: Text = bide fetching;
+        spell answer():: Text { release page; }
+        spell slept_for():: Num { release slept; }
+        "#,
+    );
+    vm.register_async("nap", |args| match &args[0] {
+        HostValue::Num(ms) => {
+            thread::sleep(Duration::from_millis(*ms as u64));
+            Ok(HostValue::Num(*ms))
+        }
+        _ => Err("expected a number".to_string()),
+    });
+    let tickets = record_tickets(&mut vm, "fetch");
+
+    // The nap is on a worker thread, so start() waits for it, then hands over for the fetch.
+    expect_waiting(vm.start());
+    let ticket = tickets.borrow()[0].0;
+    vm.complete(ticket, Ok(HostValue::Text("page".to_string())));
+    expect_done(vm.resume());
+
+    assert_eq!(vm.cast("slept_for", vec![]).unwrap(), Value::Number(20.0));
+    assert_eq!(vm.cast("answer", vec![]).unwrap(), text("page"));
+}
+
+#[test]
+fn work_nobody_bides_on_still_finishes() {
+    let mut vm = vm_for(
+        r#"
+        ethereal spell fetch(url: Text):: Promise<Text>;
+        fetch("fire and forget");
+        "#,
+    );
+    let tickets = record_tickets(&mut vm, "fetch");
+
+    expect_waiting(vm.start());
+    let ticket = tickets.borrow()[0].0;
+    vm.complete(ticket, Ok(HostValue::Text("done".to_string())));
+    expect_done(vm.resume());
+}
+
+#[test]
+fn a_plain_spell_registered_as_deferred_is_rejected() {
+    let mut vm = vm_for("ethereal spell double(n: Num):: Num; chant double(2);");
+    record_tickets(&mut vm, "double");
+
+    let message = runtime_error(&mut vm);
+    assert!(message.contains("'double'"), "{message}");
 }

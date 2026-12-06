@@ -1,15 +1,22 @@
-use std::{sync::Arc};
+use std::sync::Arc;
 
-use crate::{EiraVM, Value, compiler::weaves::Weave, runtime::host_value::{HostValue, from_host, to_host}};
+use crate::{
+    EiraVM, Value,
+    compiler::weaves::Weave,
+    runtime::host_value::{HostValue, from_host, to_host},
+};
 
 pub type HostResult = Result<HostValue, String>;
 pub type SyncSpell = Box<dyn Fn(Vec<HostValue>) -> HostResult>;
 
 pub type AsyncSpell = Arc<dyn Fn(Vec<HostValue>) -> HostResult + Send + Sync>;
 
+pub type DeferredSpell = Box<dyn Fn(u64, Vec<HostValue>)>;
+
 pub enum HostSpell {
     Sync(SyncSpell),
     Async(AsyncSpell),
+    Deferred(DeferredSpell),
 }
 
 impl EiraVM {
@@ -20,6 +27,15 @@ impl EiraVM {
     ) {
         self.host_spells
             .insert(name.to_string(), HostSpell::Sync(Box::new(spell)));
+    }
+
+    pub fn register_deferred(
+        &mut self,
+        name: &str,
+        spell: impl Fn(u64, Vec<HostValue>) + 'static,
+    ) {
+        self.host_spells
+            .insert(name.to_string(), HostSpell::Deferred(Box::new(spell)));
     }
 
     pub fn register_async(
@@ -50,9 +66,17 @@ impl EiraVM {
                     )),
 
                     (false, HostSpell::Sync(_)) => {}
+                    (false, HostSpell::Deferred(_)) => problems.push(format!(
+                        "ethereal spell '{}' is deferred but was imported as a synchronous spell",
+                        import.name
+                    )),
+                    (true, HostSpell::Deferred(_)) => {}
                 }
             } else {
-                problems.push(format!("ethereal spell '{}' is not registered", import.name));
+                problems.push(format!(
+                    "ethereal spell '{}' is not registered",
+                    import.name
+                ));
             };
         }
 
@@ -79,18 +103,41 @@ impl EiraVM {
         }
 
         match spell {
-            HostSpell::Sync(f) =>  {
+            HostSpell::Sync(f) => {
                 let res = f(args)?;
                 from_host(res, &import.release, &self.host_signs, &import.name)
             }
             HostSpell::Async(f) => {
                 let release_weave = match import.release {
                     Weave::Promise(ref t) => *t.clone(),
-                    _ => return Err(format!("Host spell '{}' is asynchronous but was imported as synchronous", import.name)),
+                    _ => {
+                        return Err(format!(
+                            "Host spell '{}' is asynchronous but was imported as synchronous",
+                            import.name
+                        ));
+                    }
                 };
                 let fun = f.clone();
                 Ok(self.reactor.spawn(release_weave, move || fun(args)))
             }
+            HostSpell::Deferred(f) => {
+                let release_weave = match import.release {
+                    Weave::Promise(ref t) => *t.clone(),
+                    _ => {
+                        return Err(format!(
+                            "Host spell '{}' is deferred but was imported as synchronous",
+                            import.name
+                        ));
+                    }
+                };
+                let (ticket_id, promise) = self.reactor.defer(release_weave);
+                f(ticket_id, args);
+                Ok(promise)
+            }
         }
+    }
+
+    pub fn complete(&mut self, ticket_id: u64, result: Result<HostValue, String>) {
+        self.reactor.complete(ticket_id, result);
     }
 }

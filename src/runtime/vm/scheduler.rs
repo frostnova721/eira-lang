@@ -3,6 +3,7 @@ use std::rc::Rc;
 use crate::ClosureObject;
 use crate::runtime::RuntimeError;
 use crate::runtime::host_value::from_host;
+use crate::runtime::reactor::FinishedWork;
 use crate::runtime::vm::ReturnTarget;
 use crate::values::promise::{PromiseRef, PromiseState, new_promise};
 use crate::{
@@ -21,42 +22,55 @@ pub(super) struct Task {
 }
 
 impl EiraVM {
-    /// The event loop. Takes the outcome of the running task, then keeps switching
-    /// to ready tasks (waiting on native work when none are) until nothing is left.
-    pub fn run_tasks(&mut self, first: InterpretResult) -> InterpretResult {
-        let mut outcome = first;
+    /// Continues after the host has completed tickets.
+    pub fn resume(&mut self) -> InterpretResult {
+        self.run_tasks(None)
+    }
+
+    /// The event loop. Takes the outcome of the running task, if there is one, then keeps
+    /// switching to ready tasks until nothing is left, or only the host can make progress.
+    pub fn run_tasks(&mut self, first: Option<InterpretResult>) -> InterpretResult {
+        let mut next = first;
         let mut host_value = None;
         loop {
-            match outcome {
-                InterpretResult::Suspended => self.park_current_task(),
-                InterpretResult::InterpretOk => {
-                    self.frames.clear();
-                    self.stack.clear();
+            if let Some(outcome) = next.take() {
+                match outcome {
+                    InterpretResult::Suspended => self.park_current_task(),
+                    InterpretResult::InterpretOk => {
+                        self.frames.clear();
+                        self.stack.clear();
+                    }
+                    InterpretResult::Returned(value) => {
+                        host_value = Some(value);
+                        self.frames.clear();
+                        self.stack.clear();
+                    }
+                    InterpretResult::RuntimeError(error) => {
+                        self.abandon_tasks();
+                        return InterpretResult::RuntimeError(error);
+                    }
+                    InterpretResult::CompileError => return InterpretResult::CompileError,
+                    // only the event loop itself returns this
+                    InterpretResult::Waiting => {}
                 }
-                InterpretResult::Returned(value) => {
-                    host_value = Some(value);
-                    self.frames.clear();
-                    self.stack.clear();
-                }
-                InterpretResult::RuntimeError(error) => {
-                    self.abandon_tasks();
-                    return InterpretResult::RuntimeError(error);
-                }
-                InterpretResult::CompileError => return InterpretResult::CompileError,
             }
 
-            while self.ready.is_empty() && self.reactor.has_pending() {
+            while let Some(finished) = self.reactor.try_finished() {
+                self.settle_finished(finished);
+            }
+
+            while self.ready.is_empty() && self.reactor.has_thread_work() {
                 let Some(finished) = self.reactor.wait() else {
                     break;
                 };
-                let result = match finished.result {
-                    Ok(value) => from_host(value, &finished.weave, &self.host_signs, "result"),
-                    Err(message) => Err(message),
-                };
-                self.settle_promise(&finished.promise, result);
+                self.settle_finished(finished);
             }
 
             let Some(task) = self.ready.pop_front() else {
+                // only the host can complete what is left
+                if self.reactor.has_pending() {
+                    return InterpretResult::Waiting;
+                }
                 if self.parked.is_empty() {
                     return match host_value {
                         Some(value) => InterpretResult::Returned(value),
@@ -75,13 +89,21 @@ impl EiraVM {
             self.frames = task.frames;
             self.stack = task.stack;
 
-            outcome = match task.broken {
-                Some(msg) => InterpretResult::RuntimeError(
+            next = match task.broken {
+                Some(msg) => Some(InterpretResult::RuntimeError(
                     self.error_here(format!("A promise was broken.\n{}", msg)),
-                ),
-                None => self.execute(),
+                )),
+                None => Some(self.execute()),
             };
         }
+    }
+
+    fn settle_finished(&mut self, finished: FinishedWork) {
+        let result = match finished.result {
+            Ok(value) => from_host(value, &finished.weave, &self.host_signs, "result"),
+            Err(message) => Err(message),
+        };
+        self.settle_promise(&finished.promise, result);
     }
 
     pub fn park_current_task(&mut self) {
