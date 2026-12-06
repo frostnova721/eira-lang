@@ -5,7 +5,7 @@ use crate::{
     values::{
         Value,
         deck::DeckObject,
-        sign::{SignObject, SignSchema},
+        sign::{SignInfo, SignObject, SignSchema},
         vault::VaultObject,
     },
 };
@@ -46,13 +46,63 @@ pub struct HostImport {
 }
 
 /// What the runtime needs to build a sign from a host map.
+#[derive(Debug, Clone)]
 pub struct SignLayout {
     pub schema: Rc<SignSchema>,
     pub field_weaves: Vec<Weave>,
 }
 
-/// Sign layouts by sign name.
+/// Sign layouts by the sign's full name, like `sdk.net.Response`.
 pub type SignLayouts = HashMap<String, SignLayout>;
+
+/// Layouts for every sign the ethereal spells can pass or release, and the signs inside those.
+pub fn sign_layouts(imports: &[HostImport], signs: &HashMap<QualifiedName, SignInfo>) -> SignLayouts {
+    let mut layouts = SignLayouts::new();
+    for import in imports {
+        for reagent in &import.reagents {
+            add_sign_layouts(reagent, signs, &mut layouts);
+        }
+        add_sign_layouts(&import.release, signs, &mut layouts);
+    }
+    layouts
+}
+
+fn add_sign_layouts(weave: &Weave, signs: &HashMap<QualifiedName, SignInfo>, layouts: &mut SignLayouts) {
+    match weave {
+        Weave::Sign(id) => {
+            // already added, which also stops signs that contain themselves
+            if layouts.contains_key(&id.full()) {
+                return;
+            }
+            let Some(info) = signs.get(id) else {
+                return;
+            };
+
+            let mut field_weaves = vec![];
+            for field in &info.schema.field_names {
+                field_weaves.push(info.marks[field].clone());
+            }
+
+            let layout = SignLayout {
+                schema: Rc::new(info.schema.clone()),
+                field_weaves: field_weaves.clone(),
+            };
+            layouts.insert(id.full(), layout);
+
+            for field_weave in &field_weaves {
+                add_sign_layouts(field_weave, signs, layouts);
+            }
+        }
+        Weave::Deck(inner, _) | Weave::Maybe(inner) | Weave::Promise(inner) => {
+            add_sign_layouts(inner, signs, layouts);
+        }
+        Weave::Vault(key, value, _) => {
+            add_sign_layouts(key, signs, layouts);
+            add_sign_layouts(value, signs, layouts);
+        }
+        _ => {}
+    }
+}
 
 /// Converts an Eira value for the host.
 pub fn to_host(value: &Value) -> Result<HostValue, String> {

@@ -1,9 +1,9 @@
-use std::path::PathBuf;
+use std::{collections::HashMap, path::PathBuf};
 
 use crate::{
     CodeGen, Parser, Value, assembler::Assembler, compiler::{
-        diagnostics::{Augury, CompilationPhase, SourceLocation}, scanner::{Scanner, Token}, scroll_reader::ScrollReader, weave_analyser::WeaveAnalyzerContext,
-    }, print_ast, print_byte_code, print_woven_ast, project::config::Project, runtime::{Instruction, host_value::HostImport}, values::spell::LineTable, weave_analyser::WeaveAnalyzer,
+        diagnostics::{Augury, CompilationPhase, SourceLocation}, qualified_name::QualifiedName, scanner::{Scanner, Token}, scroll_reader::ScrollReader, weave_analyser::WeaveAnalyzerContext,
+    }, print_ast, print_byte_code, print_woven_ast, project::config::Project, runtime::{Instruction, host_value::{HostImport, SignLayouts, sign_layouts}}, values::{sign::SignInfo, spell::LineTable}, weave_analyser::WeaveAnalyzer,
 };
 
 type Result<T> = std::result::Result<T, CompileError>;
@@ -40,6 +40,8 @@ pub struct CompiledCode {
     pub lines: LineTable,
     /// Ethereal spells the program casts; `HostCast` refers to them by index.
     pub host_imports: Vec<HostImport>,
+    /// Signs that cross to the host, so the runtime can build them from host values.
+    pub host_signs: SignLayouts,
 }
 
 pub enum CompileState {
@@ -79,7 +81,7 @@ impl Compiler {
             print_ast(&ast, self.options.print_ast.unwrap());
         }
 
-        let woven_ast = self.analyze_weaves(ast)?;
+        let (woven_ast, signs) = self.analyze_weaves(ast)?;
 
         if self.options.print_woven_ast.is_some() {
             println!("Woven AST:");
@@ -96,9 +98,10 @@ impl Compiler {
             });
         }
 
-        let instructions = self.gen_instructions(woven_ast)?;
+        let mut compiled_code = self.gen_instructions(woven_ast)?;
+        compiled_code.host_signs = sign_layouts(&compiled_code.host_imports, &signs);
 
-        Ok(instructions)
+        Ok(compiled_code)
     }
 
     pub fn compile_to_bytecode_from_string(&mut self, source: &str) -> Result<CompiledCode> {
@@ -157,7 +160,7 @@ impl Compiler {
     fn analyze_weaves(
         &mut self,
         ast: Vec<crate::compiler::ast::decl::Decl>,
-    ) -> Result<Vec<crate::compiler::ast::decl::WovenDecl>> {
+    ) -> Result<(Vec<crate::compiler::ast::decl::WovenDecl>, HashMap<QualifiedName, SignInfo>)> {
         let mut context =
             WeaveAnalyzerContext::new(self.source_path.clone(), self.project.clone(), false);
         let mut weave_analyzer = WeaveAnalyzer::new(&mut context, &mut self.augury);
@@ -173,7 +176,7 @@ impl Compiler {
                 );
                 return Err(CompileError { msg: errstr });
             }
-            Ok(woven_ast) => Ok(woven_ast),
+            Ok(woven_ast) => Ok((woven_ast, context.signs)),
         }
     }
 
@@ -211,6 +214,7 @@ impl Compiler {
                 constants: cg.get_constants(),
                 lines: cg.get_line_table(),
                 host_imports: cg.get_host_imports(),
+                host_signs: SignLayouts::new(),
             }),
         }
     }

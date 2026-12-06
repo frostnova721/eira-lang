@@ -99,7 +99,7 @@ impl EiraVM {
             ready: VecDeque::new(),
             parked: HashMap::new(),
             reactor: Reactor::new(),
-            host_signs: SignLayouts::new(),
+            host_signs: compiled_code.host_signs,
             host_imports: compiled_code.host_imports,
             host_spells: HashMap::new(),
         };

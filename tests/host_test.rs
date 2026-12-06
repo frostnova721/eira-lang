@@ -5,14 +5,19 @@ use std::{thread, time::Duration};
 use common::SourceProject;
 use eira::{
     EiraVM, Value,
+    compiler::compiler::CompiledCode,
     runtime::{host_value::HostValue, vm::InterpretResult},
 };
 
-fn vm_for(source: &str) -> EiraVM {
-    match SourceProject::new(source).compiler().compile_to_bytecode() {
-        Ok(code) => EiraVM::init(code),
+fn compile(project: &SourceProject) -> CompiledCode {
+    match project.compiler().compile_to_bytecode() {
+        Ok(code) => code,
         Err(error) => panic!("program did not compile: {}", error.msg),
     }
+}
+
+fn vm_for(source: &str) -> EiraVM {
+    EiraVM::init(compile(&SourceProject::new(source)))
 }
 
 fn run(vm: &mut EiraVM) {
@@ -32,6 +37,17 @@ fn runtime_error(vm: &mut EiraVM) -> String {
 
 fn text(value: &str) -> Value {
     Value::String(value.to_string().into())
+}
+
+fn entry(key: &str, value: HostValue) -> (HostValue, HostValue) {
+    (HostValue::Text(key.to_string()), value)
+}
+
+fn response(status: f64, body: &str) -> HostValue {
+    HostValue::Map(vec![
+        entry("status", HostValue::Num(status)),
+        entry("body", HostValue::Text(body.to_string())),
+    ])
 }
 
 fn double(args: Vec<HostValue>) -> Result<HostValue, String> {
@@ -229,4 +245,171 @@ fn a_plain_spell_registered_as_async_is_rejected() {
 fn spells_that_are_declared_but_never_cast_need_no_host() {
     let mut vm = vm_for("ethereal spell unused():: Num; chant 1;");
     run(&mut vm);
+}
+
+// ---------- signs ----------
+
+const RESPONSE: &str = "forge sign Response { status: Num, body: Text }";
+
+#[test]
+fn a_host_can_release_a_sign() {
+    let mut vm = vm_for(&format!(
+        r#"
+        {RESPONSE}
+        ethereal spell get(url: Text):: Response;
+        spell answer():: Text {{
+            bind r = get("eira.dev");
+            release r.body;
+        }}
+        "#
+    ));
+    // The host may send the fields in any order.
+    vm.register_sync("get", |_| {
+        Ok(HostValue::Map(vec![
+            entry("body", HostValue::Text("hello".to_string())),
+            entry("status", HostValue::Num(200.0)),
+        ]))
+    });
+    run(&mut vm);
+
+    assert_eq!(vm.cast("answer", vec![]).unwrap(), text("hello"));
+}
+
+#[test]
+fn a_sign_from_a_tethered_scroll_is_found_by_its_full_name() {
+    let project = SourceProject::new(
+        r#"
+        tether "sdk/net.eira" bind net;
+        mark status: Num = 0;
+        bind r = bide net.get("eira.dev");
+        status = r.status;
+        spell answer():: Num { release status; }
+        "#,
+    );
+    std::fs::create_dir(project.root.join("sdk")).unwrap();
+    project.write(
+        "sdk/net.eira",
+        &format!("{RESPONSE} forge ethereal spell get(url: Text):: Promise<Response>;"),
+    );
+    let code = compile(&project);
+    assert!(code.host_signs.contains_key("sdk.net.Response"));
+
+    let mut vm = EiraVM::init(code);
+    vm.register_async("sdk.net.get", |_| Ok(response(404.0, "missing")));
+    run(&mut vm);
+
+    assert_eq!(vm.cast("answer", vec![]).unwrap(), Value::Number(404.0));
+}
+
+#[test]
+fn signs_inside_signs_get_layouts_too() {
+    let mut vm = vm_for(
+        r#"
+        forge sign Person { name: Text }
+        forge sign Page { title: Text, author: Person }
+        ethereal spell page():: Page;
+        spell answer():: Text { release page().author.name; }
+        "#,
+    );
+    vm.register_sync("page", |_| {
+        Ok(HostValue::Map(vec![
+            entry("title", HostValue::Text("Eira".to_string())),
+            entry("author", HostValue::Map(vec![entry("name", HostValue::Text("Frost".to_string()))])),
+        ]))
+    });
+    run(&mut vm);
+
+    assert_eq!(vm.cast("answer", vec![]).unwrap(), text("Frost"));
+}
+
+#[test]
+fn a_deck_of_signs_can_be_released() {
+    let mut vm = vm_for(&format!(
+        r#"
+        {RESPONSE}
+        ethereal spell all():: Deck<Response>;
+        spell answer():: Num {{
+            bind responses = all();
+            release responses[1].status;
+        }}
+        "#
+    ));
+    vm.register_sync("all", |_| Ok(HostValue::List(vec![response(200.0, "a"), response(500.0, "b")])));
+    run(&mut vm);
+
+    assert_eq!(vm.cast("answer", vec![]).unwrap(), Value::Number(500.0));
+}
+
+#[test]
+fn a_sign_that_contains_itself_gets_one_layout() {
+    let project = SourceProject::new(
+        r#"
+        forge sign Node { value: Num, next: Maybe<Node> }
+        ethereal spell list():: Node;
+        spell answer():: Num {
+            bind second = list().next!;
+            release second.value;
+        }
+        "#,
+    );
+    let code = compile(&project);
+    assert_eq!(code.host_signs.len(), 1);
+
+    let mut vm = EiraVM::init(code);
+    vm.register_sync("list", |_| {
+        let last = HostValue::Map(vec![entry("value", HostValue::Num(2.0)), entry("next", HostValue::Empty)]);
+        Ok(HostValue::Map(vec![entry("value", HostValue::Num(1.0)), entry("next", last)]))
+    });
+    run(&mut vm);
+
+    assert_eq!(vm.cast("answer", vec![]).unwrap(), Value::Number(2.0));
+}
+
+#[test]
+fn only_signs_that_cross_to_the_host_are_shipped() {
+    let code = compile(&SourceProject::new(&format!(
+        r#"
+        {RESPONSE}
+        forge sign Unrelated {{ n: Num }}
+        ethereal spell get(url: Text):: Response;
+        chant get("x").status;
+        "#
+    )));
+    let names: Vec<&String> = code.host_signs.keys().collect();
+    assert_eq!(names, vec!["Response"]);
+}
+
+#[test]
+fn a_missing_sign_field_is_a_runtime_error() {
+    let mut vm = vm_for(&format!(
+        r#"
+        {RESPONSE}
+        ethereal spell get(url: Text):: Response;
+        chant get("x").status;
+        "#
+    ));
+    vm.register_sync("get", |_| Ok(HostValue::Map(vec![entry("status", HostValue::Num(200.0))])));
+
+    let message = runtime_error(&mut vm);
+    assert!(message.contains("'body'"), "{message}");
+}
+
+#[test]
+fn a_sign_can_be_passed_to_the_host() {
+    let mut vm = vm_for(&format!(
+        r#"
+        {RESPONSE}
+        ethereal spell describe(r: Response):: Text;
+        spell answer():: Text {{
+            release describe(~Response with {{ status: 201, body: "made" }});
+        }}
+        "#
+    ));
+    vm.register_sync("describe", |args| match &args[0] {
+        HostValue::Map(entries) => Ok(HostValue::Text(format!("{} fields", entries.len()))),
+        other => Err(format!("expected a map, got {:?}", other)),
+    });
+    run(&mut vm);
+
+    assert_eq!(vm.cast("answer", vec![]).unwrap(), text("2 fields"));
 }
