@@ -1,3 +1,5 @@
+use std::rc::Rc;
+
 use crate::{
     compiler::{reagents::WovenReagent, weaves::Weave},
     values::{native_spells::NativeMethodDef, spell::SpellInfo},
@@ -191,4 +193,51 @@ pub const NUM_METHODS: &[NativeMethodDef] = &[
             Ok(Value::Number(num.clamp(*min, *max)))
         },
     },
+    NativeMethodDef {
+        name: "to_text",
+        spell_info: |weave| {
+            Ok(SpellInfo {
+                name: "to_text".to_string(),
+                reagents: vec![WovenReagent::new(weave.clone())],
+                release_weave: Weave::Text,
+                upvalues: vec![],
+                is_long: false,
+                host_name: None,
+            })
+        },
+        handler: |vm, arg_start_idx, _argc| {
+            let ego = &vm.stack[arg_start_idx];
+            let Value::Number(num) = ego else {
+                return Err(format!("Expected Num as ego receiver, got '{:?}'", ego));
+            };
+            Ok(Value::String(Rc::new(num.to_string())))
+        },
+    },
+    NativeMethodDef {
+        name: "pow",
+        spell_info: |weave| {
+            Ok(SpellInfo {
+                name: "pow".to_string(),
+                reagents: vec![
+                    WovenReagent::new(weave.clone()),
+                    WovenReagent::new(Weave::Num),
+                ],
+                release_weave: Weave::Num,
+                upvalues: vec![],
+                is_long: false,
+                host_name: None,
+            })
+        },
+        handler: |vm, arg_start_idx, _argc| {
+            let ego = &vm.stack[arg_start_idx];
+            let exponent = &vm.stack[arg_start_idx + 1];
+            let Value::Number(base) = ego else {
+                return Err(format!("Expected Num as ego receiver, got '{:?}'", ego));
+            };
+            let Value::Number(exp) = exponent else {
+                return Err(format!("Expected Num as exponent for pow, got '{:?}'", exponent));
+            };
+            Ok(Value::Number(base.powf(*exp)))
+        },
+    }
 ];

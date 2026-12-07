@@ -13,6 +13,7 @@ pub struct CompileError {
     pub msg: String,
 }
 
+#[derive(Default)]
 pub struct CompilerOptions {
     pub print_tokens: bool,
     pub print_ast: Option<u8>,
@@ -31,7 +32,7 @@ pub struct Compiler {
     // pub
 }
 
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct CompiledCode {
     pub bytecode: Vec<u8>,
     pub instructions: Vec<Instruction>,
