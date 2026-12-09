@@ -46,8 +46,17 @@ impl EiraVM {
                         self.stack.clear();
                     }
                     InterpretResult::RuntimeError(error) => {
+                        let target = self.frames.first().map(|f| &f.return_target);
+
+                        if let Some(ReturnTarget::CastPromise(promise)) = target {
+                            let promise = Rc::clone(promise);
+                            self.settle_promise(&promise, Err(error.to_string()));
+                            self.frames.clear();
+                            self.stack.clear();
+                        } else {
                         self.abandon_tasks();
                         return InterpretResult::RuntimeError(error);
+                        }
                     }
                     InterpretResult::CompileError => return InterpretResult::CompileError,
                     // only the event loop itself returns this
@@ -123,7 +132,7 @@ impl EiraVM {
     }
 
     /// Queues a new task that runs `spell` and returns the promise it will fulfil.
-    pub fn spawn_long_task(&mut self, spell: Rc<ClosureObject>, arg_start: usize) -> PromiseRef {
+    pub fn spawn_long_task(&mut self, spell: Rc<ClosureObject>, arg_start: usize, host_cast: bool) -> PromiseRef {
         let mut stack = Vec::new();
         for upvalue in &spell.upvalues {
             stack.push(upvalue.closed.borrow().clone());
@@ -136,7 +145,9 @@ impl EiraVM {
         let frame = CallFrame {
             ip: 0,
             closure: spell,
-            return_target: ReturnTarget::Promise(promise.clone()),
+            return_target: if host_cast {
+                ReturnTarget::CastPromise(promise.clone())
+            } else  { ReturnTarget::Promise(promise.clone()) },
             reg_base: 0,
             upvalue_mappings: vec![],
         };

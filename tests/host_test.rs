@@ -591,3 +591,98 @@ fn a_plain_spell_registered_as_deferred_is_rejected() {
     let message = runtime_error(&mut vm);
     assert!(message.contains("'double'"), "{message}");
 }
+
+#[test]
+fn begin_cast_fulfills_its_promise_on_resume() {
+    use eira::values::promise::PromiseState;
+
+    let mut vm = vm_for("spell double(n: Num):: Num { release n * 2; }");
+    run(&mut vm);
+
+    let promise = vm.begin_cast("double", vec![Value::Number(21.0)]).unwrap();
+    assert!(matches!(&*promise.borrow(), PromiseState::Pending { .. }));
+
+    expect_done(vm.resume());
+
+    match &*promise.borrow() {
+        PromiseState::Fulfilled(value) => assert_eq!(value, &Value::Number(42.0)),
+        state => panic!("expected a fulfilled cast, got {state:?}"),
+    }
+}
+
+#[test]
+fn begin_cast_drives_a_long_spell_through_slumber() {
+    use eira::values::promise::PromiseState;
+
+    let mut vm = vm_for("long spell nap(n: Num):: Num { bide slumber(1); release n; }");
+    run(&mut vm);
+    let promise = vm.begin_cast("nap", vec![Value::Number(42.0)]).unwrap();
+
+    expect_done(vm.resume());
+    match &*promise.borrow() {
+        PromiseState::Fulfilled(value) => assert_eq!(value, &Value::Number(42.0)),
+        state => panic!("expected nap to finish, got {state:?}"),
+    }
+}
+
+#[test]
+fn begin_cast_waits_for_a_deferred_host_spell() {
+    use eira::values::promise::PromiseState;
+
+    let mut vm = vm_for(r#"
+        ethereal spell fetch(url: Text):: Promise<Text>;
+        long spell page(url: Text):: Text { release bide fetch(url); }
+    "#);
+    let tickets = record_tickets(&mut vm, "fetch");
+    run(&mut vm);
+    let promise = vm.begin_cast("page", vec![text("eira.dev")]).unwrap();
+
+    expect_waiting(vm.resume());
+    assert!(matches!(&*promise.borrow(), PromiseState::Pending { .. }));
+    let (ticket, args) = tickets.borrow()[0].clone();
+    assert_eq!(args, vec![HostValue::Text("eira.dev".into())]);
+
+    vm.complete(ticket, Ok(HostValue::Text("hello".into())));
+    expect_done(vm.resume());
+    match &*promise.borrow() {
+        PromiseState::Fulfilled(value) => assert_eq!(value, &text("hello")),
+        state => panic!("expected page to finish, got {state:?}"),
+    }
+}
+
+#[test]
+fn a_failed_cast_leaves_another_cast_running() {
+    use eira::values::promise::PromiseState;
+
+    let mut vm = vm_for(r#"
+        ethereal spell fetch(url: Text):: Promise<Text>;
+        long spell page(url: Text):: Text { release bide fetch(url); }
+    "#);
+    let tickets = record_tickets(&mut vm, "fetch");
+    run(&mut vm);
+
+    let a = vm.begin_cast("page", vec![text("a")]).unwrap();
+    expect_waiting(vm.resume());
+    let ticket_a = tickets.borrow()[0].0;
+
+    let b = vm.begin_cast("page", vec![text("b")]).unwrap();
+    expect_waiting(vm.resume());
+    let ticket_b = tickets.borrow()[1].0;
+
+    vm.complete(ticket_b, Err("connection refused".into()));
+    expect_waiting(vm.resume());
+
+    assert!(matches!(
+        &*b.borrow(),
+        PromiseState::Broken(message) if message.contains("connection refused")
+    ));
+    assert!(matches!(&*a.borrow(), PromiseState::Pending { .. }));
+
+    vm.complete(ticket_a, Ok(HostValue::Text("page A".into())));
+    expect_done(vm.resume());
+
+    assert!(matches!(
+        &*a.borrow(),
+        PromiseState::Fulfilled(value) if value == &text("page A")
+    ));
+}

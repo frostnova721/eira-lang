@@ -54,6 +54,7 @@ pub enum ReturnTarget {
     Host,
     /// Bottom frame of a long spell's task.
     Promise(PromiseRef),
+    CastPromise(PromiseRef),
 }
 
 /// Converts a deck index value to a position, rejecting negative or fractional numbers.
@@ -108,6 +109,7 @@ impl EiraVM {
 
         let closure = ClosureObject {
             spell: Rc::new(SpellObject {
+                reagent_weaves: Vec::new(),
                 arity: 0,
                 bytecode: compiled_code.bytecode,
                 constants: compiled_code.constants,
@@ -151,7 +153,74 @@ impl EiraVM {
         }
     }
 
-    /// Invoke a function from external code with spell name and its arguments.
+    pub fn resolve_spell(
+        &mut self,
+        spell: &str,
+        arg_count: usize,
+    ) -> Result<Rc<ClosureObject>, RuntimeError> {
+        if !self.initialized {
+            return Err(RuntimeError::new(
+                "Run module initialization before invoking a spell.",
+            ));
+        }
+
+        if !self.frames.is_empty() {
+            return Err(RuntimeError::new(
+                "The VM is already executing or has unfinished frames.",
+            ));
+        }
+
+        let Some(Value::Closure(closure)) = self.globals.get(spell) else {
+            return Err(RuntimeError::new(format!(
+                "Spell '{spell}' not found or is not a closure."
+            )));
+        };
+
+        let arity = closure.spell.arity as usize;
+        if arg_count != arity {
+            return Err(RuntimeError::new(format!(
+                "Expected {arity} arguments, but got {arg_count}."
+            )));
+        }
+
+        Ok(Rc::clone(closure))
+    }
+
+    pub fn begin_cast(
+        &mut self,
+        spell: &str,
+        args: Vec<Value>,
+    ) -> Result<PromiseRef, RuntimeError> {
+        let closure = self.resolve_spell(spell, args.len())?;
+        Ok(self.queue_cast(closure, args))
+    }
+
+    /// Convert foreign arguments against the spell's declared parameter types.
+    pub fn begin_host_cast(
+        &mut self,
+        spell: &str,
+        args: Vec<super::host_value::HostValue>,
+    ) -> Result<PromiseRef, RuntimeError> {
+        let closure = self.resolve_spell(spell, args.len())?;
+        let mut values = Vec::with_capacity(args.len());
+        for (i, (arg, weave)) in args.into_iter().zip(&closure.spell.reagent_weaves).enumerate() {
+            let value = super::host_value::from_host(arg, weave, &self.host_signs, &format!("args[{i}]"))
+                .map_err(RuntimeError::new)?;
+            values.push(value);
+        }
+        Ok(self.queue_cast(closure, values))
+    }
+
+    fn queue_cast(&mut self, closure: Rc<ClosureObject>, args: Vec<Value>) -> PromiseRef {
+        let arg_start = self.stack.len();
+        self.stack.extend(args);
+
+        let promise = self.spawn_long_task(closure, arg_start, true);
+        self.stack.truncate(arg_start);
+        promise
+    }
+
+    /// Invoke a synchronous function from external code with spell name and its arguments.
     pub fn cast(&mut self, spell: &str, args: Vec<Value>) -> Result<Value, RuntimeError> {
         if !self.initialized {
             return Err(RuntimeError::new(
@@ -530,7 +599,7 @@ impl EiraVM {
                         ReturnTarget::Module => {
                             return InterpretResult::InterpretOk;
                         }
-                        ReturnTarget::Promise(promise) => {
+                        ReturnTarget::Promise(promise) | ReturnTarget::CastPromise(promise) => {
                             self.settle_promise(&promise, Ok(ret_val));
                             return InterpretResult::InterpretOk;
                         }
@@ -567,7 +636,11 @@ impl EiraVM {
                     }
 
                     if spell.spell.is_long {
-                        let promise = self.spawn_long_task(spell, arg_start);
+                        let host_cast = matches!(
+                            self.frames.first().map(|f| &f.return_target),
+                            Some(ReturnTarget::CastPromise(_))
+                        );
+                        let promise = self.spawn_long_task(spell, arg_start, host_cast);
                         set_register!(base, dest, Value::Promise(promise));
                         continue;
                     }
@@ -953,11 +1026,7 @@ impl EiraVM {
                         );
                     };
 
-                    match self.cast_host_spell(
-                        import,
-                        base + reg_start as usize,
-                        args_count,
-                    ) {
+                    match self.cast_host_spell(import, base + reg_start as usize, args_count) {
                         Err(msg) => fail!("{}", msg),
                         Ok(val) => set_register!(base, dest, val),
                     };

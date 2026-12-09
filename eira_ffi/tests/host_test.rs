@@ -32,6 +32,96 @@ fn encoded_number(n: f64) -> Vec<u8> {
     bytes
 }
 
+fn cast(rt: *mut EiraRuntime, name: &CStr, args: Vec<HostValue>) -> (i32, u64) {
+    let mut bytes = Vec::new();
+    encode(&HostValue::List(args), &mut bytes);
+    let mut id = 0;
+    let status = unsafe { eira_cast(rt, name.as_ptr(), bytes.as_ptr(), bytes.len(), &mut id) };
+    (status, id)
+}
+
+fn poll(rt: *mut EiraRuntime, id: u64) -> (i32, Option<HostValue>) {
+    let mut bytes = std::ptr::null();
+    let mut len = 0;
+    let status = unsafe { eira_result(rt, id, &mut bytes, &mut len) };
+    let value = if status == DONE {
+        Some(decode(unsafe { std::slice::from_raw_parts(bytes, len) }).unwrap())
+    } else {
+        assert!(bytes.is_null());
+        assert_eq!(len, 0);
+        None
+    };
+    (status, value)
+}
+
+#[test]
+fn host_cast_checks_arguments_and_returns_encoded_result_once() {
+    let rt = new_runtime(c"spell double(n: Num):: Num { release n * 2; }");
+    assert_eq!(eira_start(rt), DONE);
+    assert_eq!(
+        cast(rt, c"double", vec![HostValue::Truth(true)]),
+        (ERROR, 0)
+    );
+    check_error(rt, "expected Num");
+    let (status, id) = cast(rt, c"double", vec![HostValue::Num(21.0)]);
+    assert_eq!(status, DONE);
+    assert_ne!(id, 0);
+    assert_eq!(poll(rt, id), (WAITING, None));
+    assert_eq!(eira_resume(rt), DONE);
+    assert_eq!(poll(rt, id), (DONE, Some(HostValue::Num(42.0))));
+    assert_eq!(poll(rt, id), (ERROR, None));
+    check_error(rt, "Unknown cast handle");
+    eira_free(rt);
+}
+
+#[test]
+fn cast_accepts_a_sign_defined_only_by_the_plugin() {
+    let rt = new_runtime(
+        c"forge sign Item { n: Num }
+        spell echo(item: Item):: Item { release item; }",
+    );
+    assert_eq!(eira_start(rt), DONE);
+    let item = HostValue::Map(vec![(HostValue::Text("n".into()), HostValue::Num(5.0))]);
+    let (status, id) = cast(rt, c"echo", vec![item.clone()]);
+    assert_eq!(status, DONE);
+    assert_eq!(eira_resume(rt), DONE);
+    assert_eq!(poll(rt, id), (DONE, Some(item)));
+    eira_free(rt);
+}
+
+#[test]
+fn pending_cast_survives_another_cast_failing() {
+    let rt = new_runtime(
+        c"ethereal spell fetch():: Promise<Num>;
+        long spell page():: Num { release bide fetch(); }",
+    );
+    assert_eq!(
+        eira_register_deferred(rt, c"fetch".as_ptr(), 0, record_ticket),
+        DONE
+    );
+    assert_eq!(eira_start(rt), DONE);
+    let (status, first) = cast(rt, c"page", vec![]);
+    assert_eq!(status, DONE);
+    assert_eq!(eira_resume(rt), WAITING);
+    let (_, ticket_a, _) = PENDING.take().unwrap();
+    let (status, second) = cast(rt, c"page", vec![]);
+    assert_eq!(status, DONE);
+    assert_ne!(first, second);
+    assert_eq!(eira_resume(rt), WAITING);
+    let (_, ticket_b, _) = PENDING.take().unwrap();
+    let error = b"offline";
+    eira_complete(rt, ticket_b, false, error.as_ptr(), error.len());
+    assert_eq!(eira_resume(rt), WAITING);
+    assert_eq!(poll(rt, second), (ERROR, None));
+    check_error(rt, "offline");
+    assert_eq!(poll(rt, first), (WAITING, None));
+    let value = encoded_number(9.0);
+    eira_complete(rt, ticket_a, true, value.as_ptr(), value.len());
+    assert_eq!(eira_resume(rt), DONE);
+    assert_eq!(poll(rt, first), (DONE, Some(HostValue::Num(9.0))));
+    eira_free(rt);
+}
+
 extern "C" fn number_callback(tag: u64, reply: *mut EiraReply, args: *const u8, len: usize) {
     let bytes = unsafe { std::slice::from_raw_parts(args, len) };
     if let Ok(HostValue::List(args)) = decode(bytes) {

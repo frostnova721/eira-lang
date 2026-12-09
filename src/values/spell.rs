@@ -7,6 +7,7 @@ use crate::{
 
 #[derive(Debug, Clone)]
 pub struct SpellObject {
+    pub reagent_weaves: Vec<Weave>,
     pub name: Option<String>,
     pub arity: u8, // 255 should be enough. (please seek help if its not for you)
     pub upvalue_count: i32,

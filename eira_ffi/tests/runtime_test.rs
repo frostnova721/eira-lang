@@ -1,6 +1,6 @@
 use std::ffi::{CStr, c_char};
 
-use eira_ffi::{eira_free, eira_get_error, eira_new, eira_resume, eira_start};
+use eira_ffi::{eira_free, eira_free_error, eira_get_error, eira_load, eira_new, eira_resume, eira_start};
 
 const DONE: i32 = 0;
 const ERROR: i32 = 2;
@@ -65,4 +65,33 @@ fn source_that_is_not_utf8_gives_null() {
 #[test]
 fn freeing_null_does_nothing() {
     eira_free(std::ptr::null_mut());
+}
+
+#[test]
+fn invalid_plugin_returns_a_compiler_diagnostic() {
+    let mut error = std::ptr::null_mut();
+    let runtime = unsafe {
+        eira_load(c"bind x: Num = \"text\";".as_ptr(), &mut error)
+    };
+
+    assert!(runtime.is_null());
+    assert!(!error.is_null());
+
+    let message = unsafe { CStr::from_ptr(error) }.to_string_lossy().into_owned();
+    unsafe { eira_free_error(error) };
+
+    assert!(message.contains("Num"), "{message}");
+}
+
+#[test]
+fn valid_plugin_clears_the_error_slot() {
+    // Start with a non-null pointer so the test proves Rust clears the slot.
+    let mut error = std::ptr::dangling_mut::<c_char>();
+    let runtime = unsafe {
+        eira_load(c"chant 1;".as_ptr(), &mut error)
+    };
+
+    assert!(!runtime.is_null());
+    assert!(error.is_null());
+    eira_free(runtime);
 }

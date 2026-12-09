@@ -1338,6 +1338,7 @@ impl CodeGen {
         let spell = SpellObject {
             name: Some(name.lexeme.clone()),
             arity: reagents.len() as u8,
+            reagent_weaves: reagents.into_iter().map(|r| r.weave).collect(),
             upvalue_count: upval_count as i32,
             constants: spell_constants,
             bytecode: spell_bytecode,

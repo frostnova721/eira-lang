@@ -101,6 +101,7 @@ impl Compiler {
 
         let mut compiled_code = self.gen_instructions(woven_ast)?;
         compiled_code.host_signs = sign_layouts(&compiled_code.host_imports, &signs);
+        crate::runtime::host_value::add_cast_layouts(&compiled_code.constants, &signs, &mut compiled_code.host_signs);
 
         Ok(compiled_code)
     }

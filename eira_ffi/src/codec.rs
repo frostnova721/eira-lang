@@ -52,7 +52,7 @@ pub fn decode(bytes: &[u8]) -> Result<HostValue, String> {
     Ok(val)
 }
 
-const MAX_DEPTH: usize = 256;
+pub(crate) const MAX_DEPTH: usize = 256;
 
 fn decode_value(reader: &mut Reader, depth: usize) -> Result<HostValue, String> {
     if depth > MAX_DEPTH {

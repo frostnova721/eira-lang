@@ -1,6 +1,9 @@
+mod cast;
 pub mod codec;
 mod reader;
+pub use cast::{eira_cast, eira_result};
 
+use std::collections::HashMap;
 use std::ffi::{CStr, CString, c_char, c_int};
 
 use eira::{
@@ -18,6 +21,10 @@ const ERROR: c_int = 2;
 pub struct EiraRuntime {
     vm: EiraVM,
     error: CString,
+    casts: HashMap<u64, eira::values::promise::PromiseRef>,
+    last_cast: u64,
+    result_bytes: Vec<u8>,
+    poisoned: bool,
 }
 
 impl EiraRuntime {
@@ -29,6 +36,23 @@ impl EiraRuntime {
                 ERROR
             }
             _ => DONE,
+        }
+    }
+
+    fn run(&mut self, step: impl FnOnce(&mut EiraVM) -> InterpretResult) -> c_int {
+        if self.poisoned {
+            return ERROR;
+        }
+
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| step(&mut self.vm)));
+
+        match result {
+            Ok(outcome) => self.status(outcome),
+            Err(_) => {
+                self.poisoned = true;
+                self.error = c"Internal error during plugin execution.".to_owned();
+                ERROR
+            }
         }
     }
 }
@@ -50,18 +74,16 @@ fn byte_slice<'a>(bytes: *const u8, len: usize) -> &'a [u8] {
     unsafe { std::slice::from_raw_parts(bytes, len) }
 }
 
-/// Creates a new Eira Runtime
-#[unsafe(no_mangle)]
-pub extern "C" fn eira_new(source: *const c_char) -> *mut EiraRuntime {
-    if source.is_null() {
-        return std::ptr::null_mut();
+fn guard_load<T>(
+    load: impl FnOnce() -> Result<T, String> + std::panic::UnwindSafe,
+) -> Result<T, String> {
+    match std::panic::catch_unwind(load) {
+        Ok(result) => result,
+        Err(_) => Err("Internal error while loading plugin.".to_owned()),
     }
+}
 
-    let c_str = unsafe { CStr::from_ptr(source) };
-    let Ok(source_str) = c_str.to_str() else {
-        return std::ptr::null_mut();
-    };
-
+fn compile_runtime(source: &str) -> Result<EiraRuntime, String> {
     let compiler_options = CompilerOptions {
         no_warnings: true,
         ..Default::default()
@@ -69,16 +91,53 @@ pub extern "C" fn eira_new(source: *const c_char) -> *mut EiraRuntime {
 
     let mut compiler = Compiler::new("plugin".to_owned(), compiler_options, None);
 
-    let Ok(code) = compiler.compile_to_bytecode_from_string(source_str) else {
-        return std::ptr::null_mut();
-    };
+    let compiled_code = compiler
+        .compile_to_bytecode_from_string(source)
+        .map_err(|e| e.msg)?;
 
-    let runtime = EiraRuntime {
-        vm: EiraVM::init(code),
+    Ok(EiraRuntime {
+        vm: EiraVM::init(compiled_code),
         error: CString::default(),
+        casts: HashMap::new(),
+        last_cast: 0,
+        result_bytes: Vec::new(),
+        poisoned: false,
+    })
+}
+
+/// Creates a new Eira Runtime
+#[unsafe(no_mangle)]
+pub extern "C" fn eira_new(source: *const c_char) -> *mut EiraRuntime {
+    unsafe { eira_load(source, std::ptr::null_mut()) }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn eira_load(
+    source: *const c_char,
+    out_error: *mut *mut c_char,
+) -> *mut EiraRuntime {
+    if !out_error.is_null() {
+        unsafe { *out_error = std::ptr::null_mut() };
+    }
+
+    let result = if source.is_null() {
+        Err("Plugin source was recieved as null.".to_string())
+    } else {
+        unsafe { CStr::from_ptr(source) }
+            .to_str()
+            .map_err(|_| "Plugin source must be valid UTF-8.".to_owned())
+            .and_then(|source| guard_load(|| compile_runtime(source)))
     };
 
-    Box::into_raw(Box::new(runtime))
+    match result {
+        Ok(runtime) => Box::into_raw(Box::new(runtime)),
+        Err(msg) => {
+            if !out_error.is_null() {
+                unsafe { *out_error = CString::new(msg.replace("\0", "\\0")).unwrap().into_raw() };
+            }
+            std::ptr::null_mut()
+        }
+    }
 }
 
 /// Frees the memory allocated for the EiraRuntime.
@@ -91,20 +150,34 @@ pub extern "C" fn eira_free(runtime: *mut EiraRuntime) {
     drop(unsafe { Box::from_raw(runtime) });
 }
 
+/// Frees a diagnostic returned by `eira_new_with_error`.
+///
+/// # Safety
+/// Pass null or the original pointer returned through `out_error`, exactly once.
+/// The caller must leave the string and its terminating NUL intact.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn eira_free_error(error: *mut c_char) {
+    if !error.is_null() {
+        unsafe { drop(CString::from_raw(error)) };
+    }
+}
+
 /// Run the program. Returns DONE, WAITING or ERROR.
 #[unsafe(no_mangle)]
 pub extern "C" fn eira_start(runtime: *mut EiraRuntime) -> c_int {
-    let runtime = unsafe { &mut *runtime };
-    let res = runtime.vm.start();
-    runtime.status(res)
+    let Some(runtime) = (unsafe { runtime.as_mut() }) else {
+        return ERROR;
+    };
+    runtime.run(EiraVM::start)
 }
 
 /// Continues the execution after a ticket completion. Retruns DONE, WAITING or ERROR.
 #[unsafe(no_mangle)]
 pub extern "C" fn eira_resume(runtime: *mut EiraRuntime) -> c_int {
-    let runtime = unsafe { &mut *runtime };
-    let res = runtime.vm.resume();
-    runtime.status(res)
+    let Some(runtime) = (unsafe { runtime.as_mut() }) else {
+        return ERROR;
+    };
+    runtime.run(EiraVM::resume)
 }
 
 /// The message from the last occured error
@@ -121,9 +194,11 @@ pub extern "C" fn eira_register_sync(
     tag: u64,
     callback: SyncCallback,
 ) -> c_int {
-    let runtime = unsafe { &mut *runtime };
+    let Some(runtime) = (unsafe { runtime.as_mut() }) else {
+        return ERROR;
+    };
 
-    if name.is_null() {
+    if runtime.poisoned || name.is_null() {
         return ERROR;
     }
 
@@ -164,7 +239,14 @@ pub extern "C" fn eira_register_deferred(
         return ERROR;
     };
 
-    let runtime = unsafe { &mut *runtime };
+    let Some(runtime) = (unsafe { runtime.as_mut() }) else {
+        return ERROR;
+    };
+
+    if runtime.poisoned {
+        return ERROR;
+    }
+
     runtime.vm.register_deferred(name, move |ticket, args| {
         let mut bytes = vec![];
         encode(&HostValue::List(args), &mut bytes);
@@ -198,6 +280,10 @@ pub extern "C" fn eira_complete(
         return;
     };
 
+    if runtime.poisoned {
+        return;
+    }
+
     let res = if bytes.is_null() && len != 0 {
         Err("Missing buffer for deferred spell completion".to_string())
     } else {
@@ -209,4 +295,96 @@ pub extern "C" fn eira_complete(
         }
     };
     runtime.vm.complete(ticket, res);
+}
+
+//////////
+// TESTS
+//////////
+///
+#[cfg(test)]
+mod load_tests {
+    use super::guard_load;
+
+    #[test]
+    fn compiler_panic_becomes_a_load_error() {
+        let result = guard_load(|| -> Result<(), String> {
+            panic!("simulated compiler panic");
+        });
+
+        assert_eq!(result.unwrap_err(), "Internal error while loading plugin.");
+    }
+    #[test]
+    fn execution_panic_prevents_another_resume() {
+        let mut runtime = super::compile_runtime("chant 1;").unwrap();
+
+        let status = runtime.run(|_| panic!("simulated VM panic"));
+
+        assert_eq!(status, super::ERROR);
+        assert_eq!(
+            runtime.error.as_c_str(),
+            c"Internal error during plugin execution."
+        );
+        assert_eq!(super::eira_resume(&mut runtime), super::ERROR);
+    }
+
+    #[test]
+    fn poisoned_runtime_rejects_pending_and_new_casts() {
+        use super::*;
+
+        let mut runtime = compile_runtime("spell answer():: Num { release 42; }").unwrap();
+        assert_eq!(eira_start(&mut runtime), DONE);
+        let mut args = Vec::new();
+        encode(&HostValue::List(vec![]), &mut args);
+        let cast = |rt: &mut EiraRuntime, handle: &mut u64| unsafe {
+            eira_cast(rt, c"answer".as_ptr(), args.as_ptr(), args.len(), handle)
+        };
+
+        let mut pending = 0;
+        assert_eq!(cast(&mut runtime, &mut pending), DONE);
+        assert_ne!(pending, 0);
+        assert_eq!(runtime.run(|_| panic!("simulated VM panic")), ERROR);
+
+        let mut bytes = std::ptr::dangling::<u8>();
+        let mut len = 99;
+        assert_eq!(
+            unsafe { eira_result(&mut runtime, pending, &mut bytes, &mut len) },
+            ERROR
+        );
+        assert!(bytes.is_null());
+        assert_eq!(len, 0);
+
+        let mut new_handle = 99;
+        assert_eq!(cast(&mut runtime, &mut new_handle), ERROR);
+        assert_eq!(new_handle, 0);
+        let diagnostic = unsafe { CStr::from_ptr(eira_get_error(&mut runtime)) };
+        assert_eq!(diagnostic, c"Internal error during plugin execution.");
+    }
+
+    #[test]
+    fn poisoned_runtime_rejects_registration_and_ignores_late_completion() {
+        use super::*;
+        use std::cell::Cell;
+
+        thread_local! { static TICKET: Cell<Option<u64>> = const { Cell::new(None) }; }
+        extern "C" fn record(_: u64, ticket: u64, _: *const u8, _: usize) {
+            TICKET.set(Some(ticket));
+        }
+        extern "C" fn sync(_: u64, _: *mut EiraReply, _: *const u8, _: usize) {}
+
+        let mut rt = compile_runtime("ethereal spell fetch():: Promise<Num>; chant bide fetch();").unwrap();
+        assert_eq!(eira_register_deferred(&mut rt, c"fetch".as_ptr(), 0, record), DONE);
+        assert_eq!(eira_start(&mut rt), WAITING);
+        let ticket = TICKET.take().unwrap();
+        assert_eq!(rt.run(|_| panic!("simulated VM panic")), ERROR);
+
+        assert_eq!(eira_register_sync(&mut rt, c"other".as_ptr(), 0, sync), ERROR);
+        assert_eq!(eira_register_deferred(&mut rt, c"other".as_ptr(), 0, record), ERROR);
+        let mut bytes = Vec::new();
+        encode(&HostValue::Num(42.0), &mut bytes);
+        eira_complete(&mut rt, ticket, true, bytes.as_ptr(), bytes.len());
+        assert!(rt.vm.reactor.try_finished().is_none());
+        assert!(rt.vm.reactor.has_pending());
+        let diagnostic = unsafe { CStr::from_ptr(eira_get_error(&mut rt)) };
+        assert_eq!(diagnostic, c"Internal error during plugin execution.");
+    }
 }

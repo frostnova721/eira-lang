@@ -104,8 +104,29 @@ fn add_sign_layouts(weave: &Weave, signs: &HashMap<QualifiedName, SignInfo>, lay
     }
 }
 
+/// Include sign parameters of plugin spells the host can invoke by name.
+pub(crate) fn add_cast_layouts(constants: &[Value], signs: &HashMap<QualifiedName, SignInfo>, layouts: &mut SignLayouts) {
+    for value in constants {
+        if let Value::Closure(closure) = value {
+            for weave in &closure.spell.reagent_weaves {
+                add_sign_layouts(weave, signs, layouts);
+            }
+            add_cast_layouts(&closure.spell.constants, signs, layouts);
+        }
+    }
+}
+
 /// Converts an Eira value for the host.
 pub fn to_host(value: &Value) -> Result<HostValue, String> {
+    to_host_with_depth(value, usize::MAX)
+}
+
+/// Bounds recursive conversion when serializing into a depth-limited host format.
+pub fn to_host_with_depth(value: &Value, remaining: usize) -> Result<HostValue, String> {
+    let child = |item: &Value| {
+        let depth = remaining.checked_sub(1).ok_or("Host value exceeds maximum nesting depth.")?;
+        to_host_with_depth(item, depth)
+    };
     match value {
         Value::Emptiness => Ok(HostValue::Empty),
         Value::Number(n) => Ok(HostValue::Num(*n)),
@@ -114,14 +135,14 @@ pub fn to_host(value: &Value) -> Result<HostValue, String> {
         Value::Deck(deck) => {
             let mut items = Vec::new();
             for item in deck.items.borrow().iter() {
-                items.push(to_host(item)?);
+                items.push(child(item)?);
             }
             Ok(HostValue::List(items))
         }
         Value::Vault(vault) => {
             let mut entries = Vec::new();
             for (key, item) in vault.entries() {
-                entries.push((to_host(&key)?, to_host(&item)?));
+                entries.push((child(&key)?, child(&item)?));
             }
             Ok(HostValue::Map(entries))
         }
@@ -129,7 +150,7 @@ pub fn to_host(value: &Value) -> Result<HostValue, String> {
             let sign = sign.borrow();
             let mut entries = Vec::new();
             for (name, mark) in sign.schema.field_names.iter().zip(sign.marks.iter()) {
-                entries.push((HostValue::Text(name.clone()), to_host(mark)?));
+                entries.push((HostValue::Text(name.clone()), child(mark)?));
             }
             Ok(HostValue::Map(entries))
         }
