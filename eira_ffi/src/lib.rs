@@ -1,7 +1,7 @@
 mod cast;
 pub mod codec;
 mod reader;
-pub use cast::{eira_cast, eira_result};
+pub use cast::{eira_cast, eira_is_long, eira_result};
 
 use std::collections::HashMap;
 use std::ffi::{CStr, CString, c_char, c_int};

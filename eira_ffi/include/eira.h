@@ -49,6 +49,10 @@ extern "C"
     int eira_cast(EiraRuntime *runtime, const char *name,
                   const uint8_t *args, size_t args_len, uint64_t *out_handle);
 
+    /* Inspect a named spell before scheduling it. Only read out_is_long on DONE. */
+    int eira_is_long(EiraRuntime *runtime, const char *name, size_t arg_count,
+                     bool *out_is_long);
+
     /* WAITING keeps the handle live. Reading a finished cast consumes it.
        On DONE, copy the borrowed bytes before the next successful result read
        or eira_free. On ERROR, read eira_get_error. */

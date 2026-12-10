@@ -31,6 +31,43 @@ impl EiraRuntime {
     }
 }
 
+/// Reports whether a spell is long without queuing it.
+///
+/// # Safety
+/// Use a live, exclusively accessed runtime, a NUL-terminated name and a
+/// disjoint writable output slot.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn eira_is_long(
+    runtime: *mut EiraRuntime,
+    name: *const c_char,
+    arg_count: usize,
+    out: *mut bool,
+) -> c_int {
+    let Some(out) = (unsafe { out.as_mut() }) else {
+        return ERROR;
+    };
+    *out = false;
+    let Some(rt) = (unsafe { runtime.as_mut() }) else {
+        return ERROR;
+    };
+    if rt.poisoned {
+        return ERROR;
+    }
+    if name.is_null() {
+        return rt.cast_error("Missing spell name.");
+    }
+    let Ok(name) = unsafe { CStr::from_ptr(name) }.to_str() else {
+        return rt.cast_error("Spell name must be UTF-8.");
+    };
+    match rt.vm.resolve_spell(name, arg_count) {
+        Ok(closure) => {
+            *out = closure.spell.is_long;
+            DONE
+        }
+        Err(error) => rt.cast_error(&error.to_string()),
+    }
+}
+
 /// Queues a named cast. Returns DONE and a nonzero runtime-local handle on success.
 /// Pass an encoded list, including an encoded empty list for a zero-argument spell.
 /// Drive execution with eira_resume. Read diagnostics with eira_get_error.
