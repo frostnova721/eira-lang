@@ -1,9 +1,23 @@
 use std::{collections::HashMap, path::PathBuf};
 
 use crate::{
-    CodeGen, Parser, Value, assembler::Assembler, compiler::{
-        diagnostics::{Augury, CompilationPhase, SourceLocation}, qualified_name::QualifiedName, scanner::{Scanner, Token}, scroll_reader::ScrollReader, weave_analyser::WeaveAnalyzerContext,
-    }, print_ast, print_byte_code, print_woven_ast, project::config::Project, runtime::{Instruction, host_value::{HostImport, SignLayouts, sign_layouts}}, values::{sign::SignInfo, spell::LineTable}, weave_analyser::WeaveAnalyzer,
+    CodeGen, Parser, Value,
+    assembler::Assembler,
+    compiler::{
+        diagnostics::{Augury, CompilationPhase, SourceLocation},
+        qualified_name::QualifiedName,
+        scanner::{Scanner, Token},
+        scroll_reader::ScrollReader,
+        weave_analyser::WeaveAnalyzerContext,
+    },
+    print_ast, print_byte_code, print_woven_ast,
+    project::config::Project,
+    runtime::{
+        Instruction,
+        host_value::{HostImport, SignLayouts, sign_layouts},
+    },
+    values::{sign::SignInfo, spell::LineTable},
+    weave_analyser::WeaveAnalyzer,
 };
 
 type Result<T> = std::result::Result<T, CompileError>;
@@ -29,7 +43,7 @@ pub struct Compiler {
     pub project: Option<Project>,
 
     pub augury: Augury,
-    // pub
+    pub modules: HashMap<String, String>,
 }
 
 #[derive(Debug, Default)]
@@ -58,6 +72,7 @@ impl Compiler {
             options,
             project,
             augury: Augury::new(),
+            modules: HashMap::new(),
         }
     }
 
@@ -101,7 +116,11 @@ impl Compiler {
 
         let mut compiled_code = self.gen_instructions(woven_ast)?;
         compiled_code.host_signs = sign_layouts(&compiled_code.host_imports, &signs);
-        crate::runtime::host_value::add_cast_layouts(&compiled_code.constants, &signs, &mut compiled_code.host_signs);
+        crate::runtime::host_value::add_cast_layouts(
+            &compiled_code.constants,
+            &signs,
+            &mut compiled_code.host_signs,
+        );
 
         Ok(compiled_code)
     }
@@ -162,9 +181,14 @@ impl Compiler {
     fn analyze_weaves(
         &mut self,
         ast: Vec<crate::compiler::ast::decl::Decl>,
-    ) -> Result<(Vec<crate::compiler::ast::decl::WovenDecl>, HashMap<QualifiedName, SignInfo>)> {
+    ) -> Result<(
+        Vec<crate::compiler::ast::decl::WovenDecl>,
+        HashMap<QualifiedName, SignInfo>,
+    )> {
         let mut context =
             WeaveAnalyzerContext::new(self.source_path.clone(), self.project.clone(), false);
+        context.modules.clone_from(&self.modules);
+
         let mut weave_analyzer = WeaveAnalyzer::new(&mut context, &mut self.augury);
         match weave_analyzer.analyze(ast) {
             Err(no_no) => {

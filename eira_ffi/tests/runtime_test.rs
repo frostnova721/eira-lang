@@ -1,6 +1,9 @@
 use std::ffi::{CStr, c_char};
 
-use eira_ffi::{eira_free, eira_free_error, eira_get_error, eira_load, eira_new, eira_resume, eira_start};
+use eira_ffi::{
+    EiraModule, eira_free, eira_free_error, eira_get_error, eira_load, eira_new, eira_resume,
+    eira_start,
+};
 
 const DONE: i32 = 0;
 const ERROR: i32 = 2;
@@ -71,13 +74,20 @@ fn freeing_null_does_nothing() {
 fn invalid_plugin_returns_a_compiler_diagnostic() {
     let mut error = std::ptr::null_mut();
     let runtime = unsafe {
-        eira_load(c"bind x: Num = \"text\";".as_ptr(), &mut error)
+        eira_load(
+            c"bind x: Num = \"text\";".as_ptr(),
+            std::ptr::null(),
+            0,
+            &mut error,
+        )
     };
 
     assert!(runtime.is_null());
     assert!(!error.is_null());
 
-    let message = unsafe { CStr::from_ptr(error) }.to_string_lossy().into_owned();
+    let message = unsafe { CStr::from_ptr(error) }
+        .to_string_lossy()
+        .into_owned();
     unsafe { eira_free_error(error) };
 
     assert!(message.contains("Num"), "{message}");
@@ -87,11 +97,42 @@ fn invalid_plugin_returns_a_compiler_diagnostic() {
 fn valid_plugin_clears_the_error_slot() {
     // Start with a non-null pointer so the test proves Rust clears the slot.
     let mut error = std::ptr::dangling_mut::<c_char>();
-    let runtime = unsafe {
-        eira_load(c"chant 1;".as_ptr(), &mut error)
-    };
+    let runtime = unsafe { eira_load(c"chant 1;".as_ptr(), std::ptr::null(), 0, &mut error) };
 
     assert!(!runtime.is_null());
     assert!(error.is_null());
     eira_free(runtime);
+}
+
+#[test]
+fn duplicate_sdk_module_names_return_a_diagnostic() {
+    let modules = [
+        EiraModule {
+            name: c"provins.network".as_ptr(),
+            source: c"".as_ptr(),
+        },
+        EiraModule {
+            name: c"provins.network".as_ptr(),
+            source: c"".as_ptr(),
+        },
+    ];
+    let mut error = std::ptr::null_mut();
+    let runtime = unsafe {
+        eira_load(
+            c"chant 1;".as_ptr(),
+            modules.as_ptr(),
+            modules.len(),
+            &mut error,
+        )
+    };
+    assert!(runtime.is_null());
+    assert!(!error.is_null());
+    let message = unsafe { CStr::from_ptr(error) }
+        .to_string_lossy()
+        .into_owned();
+    unsafe { eira_free_error(error) };
+    assert!(
+        message.contains("provins.network") && message.contains("more than once"),
+        "{message}"
+    );
 }

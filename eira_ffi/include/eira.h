@@ -23,7 +23,18 @@ extern "C"
     typedef void (*EiraSyncCallback)(uint64_t tag, EiraReply *reply, const uint8_t *args, size_t args_len);
     typedef void (*EiraDeferredCallback)(uint64_t tag, uint64_t ticket, const uint8_t *args, size_t args_len);
 
-    EiraRuntime *eira_load(const char *source, char **out_error);
+    typedef struct EiraModule
+    {
+        const char *name;   /* Full tether name, for example "relic.module". */
+        const char *source;
+    } EiraModule;
+
+    /* All strings are NUL-terminated UTF-8 and borrowed for this call.
+       modules may be NULL when module_count is zero.
+       On failure, returns NULL and writes a diagnostic if out_error is supplied.
+       Free that diagnostic with eira_free_error. */
+    EiraRuntime *eira_load(const char *source, const EiraModule *modules,
+                           size_t module_count, char **out_error);
     EiraRuntime *eira_new(const char *source);
     void eira_free_error(char *error);
     void eira_free(EiraRuntime *runtime);

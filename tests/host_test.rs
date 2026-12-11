@@ -276,6 +276,39 @@ fn a_host_can_release_a_sign() {
 }
 
 #[test]
+fn provider_tethers_a_host_supplied_network_module() {
+    use eira::compiler::compiler::{Compiler, CompilerOptions};
+
+    let mut compiler = Compiler::new("provider.eira".into(), CompilerOptions::default(), None);
+    compiler.modules.insert(
+        "provins.network".into(),
+        "forge ethereal spell get(url: Text):: Promise<Text>;".into(),
+    );
+    let provider = r#"
+        tether provins.network;
+        mark title: Text = bide get("example");
+        spell answer():: Text { release title; }
+    "#;
+    let code = compiler.compile_to_bytecode_from_string(provider)
+        .unwrap_or_else(|error| panic!("provider did not compile: {}", error.msg));
+    assert_eq!(code.host_imports.len(), 1);
+    assert_eq!(code.host_imports[0].name, "provins.network.get");
+
+    let mut vm = EiraVM::init(code);
+    let tickets = record_tickets(&mut vm, "provins.network.get");
+    expect_waiting(vm.start());
+    let recorded = tickets.borrow();
+    let [(ticket, args)] = recorded.as_slice() else {
+        panic!("expected exactly one request, got {recorded:?}");
+    };
+    assert_eq!(args, &[HostValue::Text("example".into())]);
+    vm.complete(*ticket, Ok(HostValue::Text("hello".into())));
+    drop(recorded);
+    expect_done(vm.resume());
+    assert_eq!(vm.cast("answer", vec![]).unwrap(), text("hello"));
+}
+
+#[test]
 fn a_sign_from_a_tethered_scroll_is_found_by_its_full_name() {
     let project = SourceProject::new(
         r#"

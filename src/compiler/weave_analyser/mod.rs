@@ -31,6 +31,8 @@ pub struct WeaveAnalyzerContext {
 
     // The spells attuned to each sign: sign -> spell name -> spell
     pub attunements: HashMap<QualifiedName, HashMap<String, Symbol>>,
+
+    pub modules: HashMap<String, String>, // map of module name to source code
 }
 
 impl WeaveAnalyzerContext {
@@ -42,6 +44,7 @@ impl WeaveAnalyzerContext {
             tethered_scrolls: HashMap::new(),
             attunements: HashMap::new(),
             signs: HashMap::new(),
+            modules: HashMap::new(),
         }
     }
 }

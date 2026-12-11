@@ -1,12 +1,25 @@
 use serde::Deserialize;
-use std::fs;
+use std::collections::HashMap;
+use std::io::ErrorKind::InvalidInput;
+use std::{fs, path};
 use std::path::{Path, PathBuf};
+
+#[derive(Deserialize, Debug, Clone)]
+pub struct RelicSpec {
+    pub path: PathBuf,
+}
 
 #[derive(Deserialize, Debug)]
 pub struct EssenceConfig {
+    /// Information about the project
     pub archive: ArchiveConfig,
+
+    /// Dependencies specified in essence.toml
+    #[serde(default)]
+    pub relics: HashMap<String, RelicSpec>,
 }
 
+/// Information about the project root
 #[derive(Deserialize, Debug)]
 pub struct ArchiveConfig {
     pub name: String,
@@ -21,7 +34,7 @@ pub struct Project {
     pub incarnation: String,
     pub entry_point: String,
     pub root_dir: String,
-    // pub dependencies: HashMap<String, String>,
+    pub relics: HashMap<String, PathBuf>,
 }
 
 impl Project {
@@ -31,19 +44,29 @@ impl Project {
             incarnation: String::new(),
             entry_point: String::new(),
             root_dir: String::new(),
-            // dependencies: HashMap::new(),
+            relics: HashMap::new(),
         }
     }
 
     pub fn load_from_toml(file_path: &str) -> Result<Self, Box<dyn std::error::Error>> {
-        let content = fs::read_to_string(file_path)?;
+        let manifest_path = path::absolute(file_path)?;
+        let content = fs::read_to_string(&manifest_path)?;
         let config: EssenceConfig = toml::from_str(&content)?;
+
+        let manifest_dir = manifest_path.parent().ok_or_else(|| {
+            std::io::Error::new(InvalidInput, "essence.toml has no parent?!")
+        })?;
+
+        let relics = config.relics.into_iter().map(|(name, spec)| {
+            (name, manifest_dir.join(spec.path))
+        }).collect();
 
         Ok(Self {
             name: config.archive.name,
             incarnation: config.archive.incarnation,
             entry_point: config.archive.entry,
             root_dir: config.archive.root.unwrap_or_else(|| ".".to_string()),
+            relics: relics,
         })
     }
 
@@ -71,6 +94,10 @@ impl Project {
         }
 
         None // No config found 
+    }
+
+    pub fn relic_path(&self, name: &str) -> Option<&Path> {
+        self.relics.get(name).map(PathBuf::as_path)
     }
 
     // pub fn add_file(&mut self, file_path: String) {

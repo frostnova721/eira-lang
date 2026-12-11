@@ -169,6 +169,41 @@ fn start_deferred() -> (*mut EiraRuntime, u64) {
 }
 
 #[test]
+fn plugin_cast_uses_a_host_spell_from_a_supplied_module() {
+    let modules = [EiraModule {
+        name: c"provins.math".as_ptr(),
+        source: c"forge ethereal spell double(n: Num):: Num;".as_ptr(),
+    }];
+    let mut error = std::ptr::null_mut();
+    let rt = unsafe {
+        eira_load(
+            c"tether provins.math; spell answer():: Num { release double(21); }".as_ptr(),
+            modules.as_ptr(),
+            modules.len(),
+            &mut error,
+        )
+    };
+    if !error.is_null() {
+        let message = unsafe { CStr::from_ptr(error) }
+            .to_string_lossy()
+            .into_owned();
+        unsafe { eira_free_error(error) };
+        panic!("{message}");
+    }
+    assert!(!rt.is_null());
+    assert_eq!(
+        eira_register_sync(rt, c"provins.math.double".as_ptr(), 1, number_callback),
+        DONE
+    );
+    assert_eq!(eira_start(rt), DONE);
+    let (status, handle) = cast(rt, c"answer", vec![]);
+    assert_eq!(status, DONE);
+    assert_eq!(eira_resume(rt), DONE);
+    assert_eq!(poll(rt, handle), (DONE, Some(HostValue::Num(42.0))));
+    eira_free(rt);
+}
+
+#[test]
 fn sync_spell_returns_its_answer_to_eira() {
     let rt = new_runtime(SYNC);
     assert_eq!(

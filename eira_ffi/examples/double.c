@@ -5,7 +5,7 @@
 int main(void)
 {
     char *error = NULL;
-    EiraRuntime *runtime = eira_load("spell double(n: Num):: Num { release n * 2; }", &error);
+    EiraRuntime *runtime = eira_load("spell double(n: Num):: Num { release n * 2; }", NULL, 0, &error);
 
     if (runtime == NULL)
     {

@@ -31,6 +31,13 @@ impl WeaveAnalyzer<'_> {
             return Ok(WovenDecl::Cursed { span: None });
         }
 
+        let module_name = path
+            .iter()
+            .map(|token| token.lexeme.as_str())
+            .collect::<Vec<_>>()
+            .join(".");
+
+        let mut relic_source = None;
         let string_content = if is_path {
             // Handle path-based tethering
             let path_str = &format!(
@@ -70,7 +77,7 @@ impl WeaveAnalyzer<'_> {
                 return Ok(WovenDecl::Cursed { span: None });
             }
 
-            let contents = if path[0].lexeme == "eira" {
+            if path[0].lexeme == "eira" {
                 // core library/archive/project, whatever you wanna call it
                 let Some(core_scroll) = self.get_core_scroll(&path[1].lexeme) else {
                     self.error(
@@ -83,54 +90,45 @@ impl WeaveAnalyzer<'_> {
                     return Ok(WovenDecl::Cursed { span: None });
                 };
 
-                core_scroll
-            } else if let Some(proj) = self.context.project.as_ref() {
-                // case of local tethering (imports)
-                if proj.name == path[0].lexeme {
-                    let mut file_path: PathBuf = PathBuf::from_str("./").unwrap();
-                    for p in path[1..].iter() {
-                        file_path.push(p.lexeme.clone());
-                        if !file_path.exists() {
-                            self.error(
-                                &format!(
-                                    "The archive/scroll '{}'  does not exist.",
-                                    file_path.display()
-                                ),
-                                token,
-                            );
-                            return Ok(WovenDecl::Cursed { span: None });
-                        }
+                core_scroll.to_owned()
+            } else if let Some(source) = self.context.modules.get(&module_name) {
+                source.clone()
+            } else if let Some(root) = self
+                .context
+                .project
+                .as_ref()
+                .and_then(|project| project.relic_path(&path[0].lexeme))
+            {
+                let mut scroll_path = root.to_path_buf();
+                scroll_path.extend(path[1..].iter().map(|part| part.lexeme.as_str()));
+                scroll_path.set_extension("eira");
+
+                match ScrollReader::new().read_scroll(&scroll_path) {
+                    Ok(source) => {
+                        relic_source = Some(scroll_path.to_string_lossy().into_owned());
+                        source
+                    }
+                    Err(error) => {
+                        self.error(
+                            &format!("Failed to tether '{module_name}': {}", error.msg),
+                            token,
+                        );
+                        return Ok(WovenDecl::Cursed { span: None });
                     }
                 }
-
-                // TODO: Handle external dependencies
-                self.error(
-                    &format!(
-                        "Couldn't find project '{}'. External dependencies are not yet supported!",
-                        path[0].lexeme
-                    ),
-                    token,
-                );
-                return Ok(WovenDecl::Cursed { span: None });
             } else {
                 self.error(
-                            &format!(
-                                "No project found for tethering with name '{}'. External dependencies are not yet supported!",
-                                path[0].lexeme
-                            ),
-                            path[0].clone(),
-                        );
+                    &format!(
+                        "Cannot resolve tether '{module_name}'. Declare a relic named '{}' in essence.toml or provide the module through the host.",
+                        path[0].lexeme
+                    ),
+                    path[0].clone(),
+                );
                 return Ok(WovenDecl::Cursed { span: None });
-            };
-
-            contents.to_string()
+            }
         };
 
-        let path = path
-            .iter()
-            .map(|t| t.lexeme.clone())
-            .collect::<Vec<String>>()
-            .join(".");
+        let path = module_name;
 
         if let Some(state) = self.context.tethered_scrolls.get(&path) {
             match state {
@@ -153,16 +151,10 @@ impl WeaveAnalyzer<'_> {
             }
         }
 
-        // set state to compiling
-        self.context
-            .tethered_scrolls
-            .insert(path.clone(), CompileState::Compiling);
-
-        // set mode to import
-        self.context.import_mode = true;
-
         let tokens = Scanner::init(&string_content).tokenize();
-        let ast = match Parser::new(tokens, path.clone()).parse() {
+        let ast = match Parser::new(tokens, relic_source.clone().unwrap_or_else(|| path.clone()))
+            .parse()
+        {
             Ok(a) => a,
             Err(e) => {
                 self.error(&format!("Failed to parse tethered content: {}", e.0), token);
@@ -170,6 +162,12 @@ impl WeaveAnalyzer<'_> {
             }
         };
 
+        self.context
+            .tethered_scrolls
+            .insert(path.clone(), CompileState::Compiling);
+        let previous_import_mode = std::mem::replace(&mut self.context.import_mode, true);
+        let previous_source =
+            relic_source.map(|source| std::mem::replace(&mut self.context.source_path, source));
         let mut analyzer = WeaveAnalyzer::new(self.context, self.augury);
         analyzer.set_scroll_path(if is_path {
             // "sdk/network.eira" qualifies its names as "sdk.network.<name>"
@@ -178,7 +176,13 @@ impl WeaveAnalyzer<'_> {
             path.clone()
         });
 
-        let w_ast = match analyzer.analyze(ast) {
+        let analyzed = analyzer.analyze(ast);
+        let exports = analyzer.get_symbol_table().get_exports().clone();
+        self.context.import_mode = previous_import_mode;
+        if let Some(source) = previous_source {
+            self.context.source_path = source;
+        }
+        let w_ast = match analyzed {
             Ok(w) => w,
             Err(e) => {
                 self.error(
@@ -188,11 +192,6 @@ impl WeaveAnalyzer<'_> {
                 return Ok(WovenDecl::Cursed { span: None });
             }
         };
-
-        let st = analyzer.get_symbol_table();
-
-        // build exports table
-        let exports = st.get_exports().clone();
 
         if let Some(ident) = &bind_to {
             if let Some(_) = self.symbol_table.resolve_in_current_scope(&ident.lexeme) {
@@ -242,9 +241,6 @@ impl WeaveAnalyzer<'_> {
         self.context
             .tethered_scrolls
             .insert(path.clone(), CompileState::Compiled);
-
-        // reset import mode after analyzing the tethered scroll
-        self.context.import_mode = false;
 
         Ok(WovenDecl::Tether {
             statements: w_ast,
