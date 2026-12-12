@@ -39,8 +39,52 @@ fn loads_manifest_without_relics() {
 
     let manifest = fixture.root.join("essence.toml");
     let project = Project::load_from_toml(manifest.to_str().unwrap()).unwrap();
+    assert_eq!(project.entry_point.as_deref(), Some("main.eira"));
     assert!(project.relics.is_empty());
     assert_eq!(project.relic_path("provins"), None);
+}
+
+#[test]
+fn library_relic_uses_its_own_source_root_without_an_entry() {
+    let fixture = SourceProject::new(r#"tether provins.network; chant get("example");"#);
+    fs::create_dir_all(fixture.root.join("provins/lib")).unwrap();
+    fixture.write(
+        "essence.toml",
+        &format!("{ARCHIVE}\n[relics]\nprovins = {{ path = \"provins\" }}"),
+    );
+    fixture.write(
+        "provins/essence.toml",
+        "[archive]\nname = \"provins\"\nincarnation = \"1\"\nroot = \"lib\"",
+    );
+    fixture.write(
+        "provins/lib/network.eira",
+        "forge ethereal spell get(url: Text):: Text;",
+    );
+
+    let manifest = fixture.root.join("essence.toml");
+    let mut compiler = fixture.compiler();
+    compiler.project = Some(Project::load_from_toml(manifest.to_str().unwrap()).unwrap());
+    let compiled = compiler.compile_to_bytecode().unwrap();
+    assert_eq!(compiled.host_imports[0].name, "provins.network.get");
+}
+
+#[test]
+fn invalid_relic_manifest_reports_its_path_instead_of_loading_a_loose_scroll() {
+    let fixture = SourceProject::new("tether provins.network;");
+    fs::create_dir(fixture.root.join("provins")).unwrap();
+    fixture.write(
+        "essence.toml",
+        &format!("{ARCHIVE}\n[relics]\nprovins = {{ path = \"provins\" }}"),
+    );
+    fixture.write("provins/essence.toml", "[archive");
+    fixture.write("provins/network.eira", "");
+
+    let manifest = fixture.root.join("essence.toml");
+    let mut compiler = fixture.compiler();
+    compiler.project = Some(Project::load_from_toml(manifest.to_str().unwrap()).unwrap());
+    let error = compiler.compile_to_bytecode().unwrap_err();
+    assert!(error.msg.contains("provins.network"), "{}", error.msg);
+    assert!(error.msg.contains("essence.toml"), "{}", error.msg);
 }
 
 #[test]

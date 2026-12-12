@@ -24,7 +24,7 @@ pub struct EssenceConfig {
 pub struct ArchiveConfig {
     pub name: String,
     pub incarnation: String,
-    pub entry: String,
+    pub entry: Option<String>,
     pub root: Option<String>,
 }
 
@@ -32,7 +32,7 @@ pub struct ArchiveConfig {
 pub struct Project {
     pub name: String,
     pub incarnation: String,
-    pub entry_point: String,
+    pub entry_point: Option<String>,
     pub root_dir: String,
     pub relics: HashMap<String, PathBuf>,
 }
@@ -42,7 +42,7 @@ impl Project {
         Self {
             name,
             incarnation: String::new(),
-            entry_point: String::new(),
+            entry_point: None,
             root_dir: String::new(),
             relics: HashMap::new(),
         }
@@ -98,6 +98,21 @@ impl Project {
 
     pub fn relic_path(&self, name: &str) -> Option<&Path> {
         self.relics.get(name).map(PathBuf::as_path)
+    }
+
+    /// A manifest-less relic points directly at its scrolls.
+    pub(crate) fn relic_root(directory: &Path) -> Result<PathBuf, String> {
+        let manifest = directory.join("essence.toml");
+        let content = match fs::read_to_string(&manifest) {
+            Ok(content) => content,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return Ok(directory.to_path_buf());
+            }
+            Err(error) => return Err(format!("Cannot read '{}': {error}", manifest.display())),
+        };
+        let config: EssenceConfig = toml::from_str(&content)
+            .map_err(|error| format!("Invalid '{}': {error}", manifest.display()))?;
+        Ok(directory.join(config.archive.root.as_deref().unwrap_or(".")))
     }
 
     // pub fn add_file(&mut self, file_path: String) {

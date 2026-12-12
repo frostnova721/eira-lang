@@ -4,6 +4,7 @@ use crate::{
         ast::decl::WovenDecl, compiler::CompileState, scroll_reader::ScrollReader,
         symbol_table::SymbolKind, types::Visibility, weaves::Weave,
     },
+    project::config::Project,
     weave_analyser::{WeaveAnalyzer, WeaveError},
 };
 
@@ -93,13 +94,19 @@ impl WeaveAnalyzer<'_> {
                 core_scroll.to_owned()
             } else if let Some(source) = self.context.modules.get(&module_name) {
                 source.clone()
-            } else if let Some(root) = self
+            } else if let Some(directory) = self
                 .context
                 .project
                 .as_ref()
                 .and_then(|project| project.relic_path(&path[0].lexeme))
             {
-                let mut scroll_path = root.to_path_buf();
+                let mut scroll_path = match Project::relic_root(directory) {
+                    Ok(root) => root,
+                    Err(error) => {
+                        self.error(&format!("Failed to tether '{module_name}': {error}"), token);
+                        return Ok(WovenDecl::Cursed { span: None });
+                    }
+                };
                 scroll_path.extend(path[1..].iter().map(|part| part.lexeme.as_str()));
                 scroll_path.set_extension("eira");
 

@@ -73,7 +73,11 @@ fn main() {
     let target_file_path = if let Some(path) = args.get(1) {
         path.clone()
     } else if let Some(proj) = &project {
-        proj.entry_point.clone()
+        let Some(entry) = &proj.entry_point else {
+            eprintln!("Archive '{}' has no entry. Specify a scroll to run.", proj.name);
+            return;
+        };
+        entry.clone()
     } else {
         eprintln!("No source file provided and no project configuration found.");
         return;
