@@ -1,19 +1,29 @@
 # Weaves
 
-Weaves are the base types available in Eira. Weaves are built from the combination of [strands](strands.md), each having their own properties! But you probably don't have to worry about that.
+A **weave** is a type. It tells Eira what a value can do. The compiler
+tracks these capabilities using [strands](strands.md).
 
-Currently, Eira provides
+| Weave | Meaning |
+| --- | --- |
+| `Num` | A floating-point number, such as `3` or `2.5` |
+| `Text` | A string, such as `"ember"` |
+| `Truth` | Either `true` or `false` |
+| [Sign](signs.md) | A structure named in your scroll. Use its name, such as `Sword`, in annotations. |
+| [`Spell<W>`](closures.md) | A spell that releases `W` |
+| [`Deck<W>`](decks.md) | An ordered collection, optionally bounded as `Deck<W, N>` |
+| [`Maybe<W>`](maybe.md) | A value of weave `W` that may be absent |
+| [`Promise<W>`](long-spells.md) | A future result of weave `W` |
+| [`Range`](control-flow.md) | An inclusive interval such as `1..3` |
+| [`Vault<K, V>`](vaults.md) | A map from keys to values, optionally bounded as `Vault<K, V, N>` |
+| `Empty` | Absence of a value |
 
-- Num _(numbers)_
-- Text _(string)_
-- Truth _(boolean)_
-- Sign _(structs)_
-- Spell _(functions)_
-- Deck _(lists)_
-- Maybe\<W> _(W might exist)_
+Substitute actual weaves for `W`, `K` and `V`. For example, `Deck<Text, 3>`
+holds up to three strings. `N` stands for a capacity.
+
+Two more weaves are internal. `Module` represents an imported namespace.
+`Cursed` marks an expression whose error has already been reported so
+the analyser can avoid repeating it.
 
 > A small insider info: These weaves used to have Weave at the end of their name, but was removed for convenience! It was like NumWeave, TextWeave...
 
-You could say these are the foundation of world's best the type-system! /s
-
-Weave is defined as a Enum and only the Deck, Sign, Spell and Maybe\<W> contain values within it. Defined in [weave.rs](/src/compiler/types/weaves.rs)
+You could say these are the foundation of the world's best type system! /s

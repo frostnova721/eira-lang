@@ -24,11 +24,13 @@ compile errors; dynamic insertions check the limit at runtime.
 
 Keys are `Num`, `Text`, or `Truth`. Numeric zero and negative zero identify the
 same entry; NaN is rejected at runtime. Infinities are supported. Strings are
-compared by contents. Mutable records and collections cannot be keys.
+compared by contents. Signs and collections cannot be keys.
 
-Lookup returns `Maybe<V>`: a missing key is emptiness. Currently `V` cannot be
-`Maybe<T>` or `Empty`, because the runtime cannot distinguish nested optional
-states. Other value types, including records, decks, and vaults, are supported.
+Looking up a key in a vault returns [`Maybe<V>`](maybe.md). If the key doesn't exist, the result is empty.
+
+Currently, vaults cannot directly store `Maybe<W>` or `Empty` values because Eira cannot distinguish a missing key from an existing key containing an empty value.
+
+Other weaves, including signs, decks, and even other vaults, are supported.
 
 | Operation | Result |
 | --- | --- |

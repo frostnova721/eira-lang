@@ -1,61 +1,62 @@
 # Spells (Functions)
 
-A **Spell** is a reusable block of magic which can perform a defined action. They can be casted whenever you want to execute the logic!
+A **spell** is a function you can cast whenever you need it. Keep the
+examples through the quick cast in one scroll so the declarations are
+in scope.
 
 ## Declaring a spell
 
-For declaring a spell, the keyword `spell` is used. followed by its name, its **Reagents** (parameters) and optionally the **Release** (return) weave which would default to Empty.
+Write `spell`, the name and its **reagents** (parameters). After the
+parentheses, `::` introduces the **release weave** (return type).
+Omit it for spells that release `Empty`.
 
 ```eira
 // a spell with reagents and release value
 spell candy_rain(duration: Num):: Truth {
-    chant "candy rained for @duration hours!";
+    chant "candy rained for @(duration.to_text()) hours!";
     release true;
 }
 
 // a spell without reagents and release value
 spell invisible_rain() {
-    chant "someting rained, for a split second!";
+    chant "something rained, for a split second!";
 }
 ```
 
-### Breakdown
+Spells are public by default. Use `forge` to make public visibility
+explicit or `secret` to keep a helper private to its scroll.
 
-Let's take the example of spell "candy" from the above snippet.
+```eira
+// A private spell
+secret spell invisible_spell() {
+    chant "Nobody from outside this scope can see me!";
+}
+```
 
-- Spell name: "candy"
-- Reagents: duration with weave "Num"
-- Release Weave: The weave defined after the double colon '::'.
-- Release value: The 'true' is a value of weave 'Truth'
+## Casting spells
 
-## Casting of spells (invokation)
-
-A spell alone does not do anything, we need to cast it to affect the course of the fate.
-
-In regular programming terms, its called function calling or function invokation
-
-The following snippets shows how the spells can be casted.
+`candy_rain` takes a `Num` reagent named `duration` and releases a
+`Truth`. Cast it with `with` to supply the duration. A spell with no
+reagents needs only `cast` and its name.
 
 ```eira
 // casts the spell 'candy_rain' with argument '2'
 cast candy_rain with 2;
 
 // casts the spell with argument '4' and saves the results to a variable
-bind did_it_rain = cast candy_rain with 4; 
+bind did_it_rain = cast candy_rain with 4;
 
 // casting without reagents
 cast invisible_rain;
 ```
 
-alternatively, you can use the **quick casts**. The syntax for it is same as you call functions 
-in other languages...
+A **quick cast** puts the reagents in parentheses after the name.
 
 ```eira
 bind sweeet = candy_rain(3);
 ```
 
-NB: Quick casts was made so that you dont get into bloat code like _"(cast (cast gamer).play).score"_
-situations.. As a great wizard (or witch..), thou shall use the normal casts for non chained castings!
+Both forms call the same spell. Quick casts are handy when chaining methods.
 
 ## Native spells
 
@@ -71,6 +72,7 @@ Here are all the standalone native spells currently in the spellbook:
 | `parseNum` | Value: `Text` | `Num` | Converts text to a number |
 | `floor` | Value: `Num` | `Num` | Rounds down to the nearest whole number |
 | `ceil` | Value: `Num` | `Num` | Rounds up to the nearest whole number |
+| [`slumber`](long-spells.md#native-long-spells) | Milliseconds: `Num` | `Promise<Empty>` | Waits for a timer |
 
 ### listen: Hear the mage out
 
@@ -128,7 +130,7 @@ Passing a Num instead of Text, or giving the wrong number of reagents, is a comp
 NB: Num uses floating-point numbers, so `parseNum` also accepts `"NaN"`, `"inf"`
 and `"infinity"`. Very large numbers can overflow to infinity.
 
-### floor and ceil: Whole numbers, please!
+### floor and ceil: To the Whole Numbers!
 
 Both spells take one Num reagent and release a Num. `floor` rounds towards
 negative infinity, while `ceil` rounds towards positive infinity.
@@ -162,13 +164,15 @@ receiver; you don't pass it again!
 
 ### Num methods
 
-All of these release a Num. They return a result without changing the original number.
+All release `Num` except `to_text`. They return a result without changing the original number.
 
 | Method | Reagents | What it does |
 | --- | --- | --- |
 | `floor` | None | Rounds down, like the standalone spell |
 | `ceil` | None | Rounds up, like the standalone spell |
 | `abs` | None | Gives the absolute value |
+| `pow` | Exponent: `Num` | Raises the number to the given power |
+| `to_text` | None | Converts the number to `Text` for interpolation |
 | `round` | None | Rounds to the nearest whole number; halfway values go away from zero |
 | `sqrt` | None | Gives the square root; negative numbers give NaN |
 | `min` | Other: `Num` | Gives the smaller number |

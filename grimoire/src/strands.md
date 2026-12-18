@@ -1,16 +1,22 @@
 # Strands
 
-Strand are the basic functional units which corresponds or represents a behaviour.
+A **strand** describes an operation a weave supports. For example,
+`Num` supports addition and `Text` supports concatenation. Both use
+`+`, but combining a number and text requires an explicit conversion.
 
-As a user, you might not have to understand or use the strands, since its the internal component
+The compiler combines flags from `src/compiler/types/strand.rs` in a
+64-bit mask. Each flag represents one capability.
 
-Each strand is defined as an unsigned 64 bit integer. Each strands signifies a kind of behaviour.
+| Strand | Capability |
+| --- | --- |
+| `ADDITIVE`, `SUBTRACTIVE` | Addition and subtraction |
+| `MULTIPLICATIVE`, `DIVISIVE` | Multiplication and division |
+| `ORDINAL`, `EQUATABLE` | Ordering and equality tests |
+| `CONDITIONAL` | Conditions and logical negation |
+| `CONCATINABLE` | Concatenation |
+| `INDEXIVE`, `ITERABLE` | Indexing and iteration |
+| `CALLABLE` | Casting a spell |
+| `MAYBE` | Checking for presence |
 
-ADDITIVE: Ability to undergo addition
-SUBTRACTIVE: Ability to undergo subtraction
-MULTIPLICATIVE: Ability to undergo multiplication
-DIVISIVE: Ability to undergo division
-CONCATENABLE: Ability to undergo concatination (usually for strings)
-...
-
-strands are defined and documented at [strand.rs](/src/compiler/types/strand.rs)
+`NO_STRAND` is the zero mask. Strands guide the compiler. In a scroll,
+write the [weave](weaves.md) you need in the annotation.

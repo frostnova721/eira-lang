@@ -1,39 +1,42 @@
-# Variables
+# Variables and scope
 
-Variable, think of it as a container holding a value!
+A variable gives a value a name. Eira infers the weave from the initial
+value unless you write it explicitly, as in `mark stamina: Num = 10;`.
 
-To maintain strict type safety across the realms, Eira splits variables into two distinct types: Marks (mutable) and Binds (immutable).
+## Marks
 
-## Marks: Mutable Variables
-
-The mutable variables in Eira are called marks and they are declared with **mark** keyword.
-
-These are the variable which can have their value changed after assignment. Although in Eira, for having a good type safety the mutable variable can only be reassigned with values of same Weave.
-
-consider the code for declaration example.
+Use `mark` when you plan to assign a new value to the name.
 
 ```eira
-// The weave is auto-inferred as Num
 mark stamina = 10;
-
-stamina = 5; // ✅ Valid: 5 is a Num
-stamina = "Exhausted"; // ❌ Compile Error: Cannot assign Text to a Num Weave
+stamina = 5;
+chant stamina; // 5
 ```
 
-## Binds: Immutable variables
+Assigning `"Exhausted"` to `stamina` would cause a compile error.
+Once Eira infers `Num`, later assignments must still fit that weave.
 
-> _bind, yes bind a value to a variable! so tight that it won't change it!_
-
-The binds are the immutable variables in Eira. They are declared with the **bind** keyword.
-
-As these are immutables, it cannot be reassigned with a different value, even if of same weave!
+## Binds
 
 ```eira
-// Declaration of a bind 
 bind coffee_monster = "I love coffee!";
-
-// Will result in a compile error since bind values can't be reassigned
-// (and coffee monster loves coffee)
-coffee_monster = "I hate coffee"; 
+chant coffee_monster;
 ```
 
+You can't reassign `coffee_monster`, even to another `Text`. The monster
+has made up its mind. A bound [deck](decks.md) or [vault](vaults.md)
+can still change its contents.
+
+## Scope
+
+```eira
+mark coins = 8;
+fate coins >= 5 {
+    bind fare = 5;
+    coins = coins - fare;
+}
+chant coins; // 3
+```
+
+The block can use the outer `coins`. The name `fare` belongs only to
+the block. A nested spell can also [capture](closures.md) an outer name.

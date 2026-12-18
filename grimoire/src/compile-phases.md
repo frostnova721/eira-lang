@@ -1,23 +1,16 @@
-# Compile phases
+# Compiler pipeline
 
-Eira's compiler is comprised of 4 stages, with 3 passes till the final Eira bytecode (remnants).
+Follow `chant 2 + 3;` from scroll to screen with the [CLI flags](cli.md).
 
-```eira
-( Scanner ) ⟶ ( Parser ) ⟶ ( Weave Analyzer ) ⟶ ( Code Generation )
-```
+| Stage | What happens | Inspect with |
+| --- | --- | --- |
+| Scanning | The scanner splits source into tokens such as `chant` and `+`. | `--ptkn` |
+| Parsing | The parser builds a syntax tree with the addition inside the chant. | `--past` |
+| Weave analysis | The analyser resolves names, checks scopes and verifies the operands. | `--pwast` |
+| Code generation | The compiler lowers the woven tree to instructions and records constants and source locations. | `--pinst` |
+| Assembly | The assembler encodes instructions as bytecode. | `--pbc` |
 
-## Scan Phase
+Constant folding can turn `2 + 3` into a single constant. Compare the
+syntax tree with the instructions to see which work remains for the VM.
 
-The Scanner picks up all the raw eira code and constructs the respective tokens for the keywords and expressions.
-
-## Parse Phase
-
-This is the phase where the **Tokens** produced by the scanner is made sense. The tokens will be arranged according to the rules of Eira!
-
-## Weave Analyze Phase
-
-This is where the Eira's Weave system is checked. The behavioural capabilities of the variables, expressions are all checked & verified in this phase. This phase also resolves the variables and their scoping.
-
-## Code Gen Phase
-
-The Code Gen generates the Eira bytecode from the resulting Woven AST
+Unless you pass `--no-run`, the VM executes the bytecode and prints `5`.

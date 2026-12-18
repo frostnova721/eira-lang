@@ -19,7 +19,7 @@ It is performed as per the following snippet.
 
 ```eira
 bind hero_sword = ~Sword with {
-    type: "Pheonix Steel"
+    type: "Phoenix Steel"
 };
 ```
 
@@ -31,10 +31,10 @@ The following snippet shows that.
 
 ```eira
 // Access is done like this
-chant hero_sword.type; // prints "Pheonix Steel"
+chant hero_sword.type; // prints "Phoenix Steel"
 
 // reassigning the type
-hero_sword.type = "Stainless Steel" // what a downgrade
+hero_sword.type = "Stainless Steel"; // what a downgrade
 
 chant hero_sword.type; // prints "Stainless Steel"
 ```
@@ -60,11 +60,7 @@ attune Sword {
 To call an attunement, you use the `cast` keyword with the material and the spell name, similar to casting a spell:
 
 ```eira
-mark hero_sword = ~Sword with {
-    type: "Phoenix Steel",
-};
-
-// Calling the attunements!
+// Keep using the sword drawn above.
 cast hero_sword.cut;
 cast hero_sword.material;
 ```
