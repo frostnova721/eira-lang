@@ -284,4 +284,4 @@ catching up with the spellbook.
 
 ## License
 
-Project bound by the spell of **GPLv3**. In mortal words: you may **fork, clone, edit, and maintain** - just don’t close-source your modifications.
+Eira and its native FFI library are available under the [MIT License](LICENSE).
