@@ -5,6 +5,8 @@ pub mod debug;
 pub mod project;
 pub mod runtime;
 pub mod values;
+pub mod tooling;
+pub mod cli;
 
 pub use compiler::code_gen::CodeGen;
 pub use compiler::parser::Parser;

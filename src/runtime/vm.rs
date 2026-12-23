@@ -289,6 +289,7 @@ impl EiraVM {
         }
     }
 
+    /// Main entry point of the VM which starts the execution.
     /// Runs the module and every task it starts until all of them finish.
     pub fn start(&mut self) -> InterpretResult {
         // verify if every defined host spell has been provided for the runtime
