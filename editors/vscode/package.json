@@ -1,0 +1,41 @@
+{
+  "name": "eira",
+  "displayName": "Eira",
+  "description": "Enables eira language support in VSCode",
+  "version": "0.0.1",
+  "publisher": "frostnova721",
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "eira",
+        "aliases": [
+          "Eira",
+          "eira"
+        ],
+        "extensions": [
+          ".eira"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+        {
+            "language": "eira",
+            "scopeName": "source.eira",
+            "path": "./syntaxes/eira.tmLanguage.json"
+        }
+    ],
+    "snippets": [
+        {
+            "language": "eira",
+            "path": "./snippets/eira.json"
+        }
+    ]
+  }
+}

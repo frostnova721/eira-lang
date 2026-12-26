@@ -1,0 +1,171 @@
+{
+  "name": "Eira",
+  "scopeName": "source.eira",
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#boolean" },
+    { "include": "#number" },
+    { "include": "#strings" },
+    { "include": "#keywords" },
+    { "include": "#operators" },
+    { "include": "#punctuation" }
+  ],
+  "repository": {
+    "comments": {
+      "name": "comment.line.double-slash.eira",
+      "match": "//.*$"
+    },
+    "boolean": {
+      "name": "constant.language.boolean.eira",
+      "match": "\\b(true|false)\\b"
+    },
+    "number": {
+      "name": "constant.numeric.eira",
+      "match": "\\b\\d+(\\.\\d+)?\\b"
+    },
+    "strings": {
+      "patterns": [
+        { "include": "#double-quoted" },
+        { "include": "#single-quoted" }
+      ]
+    },
+    "single-quoted": {
+      "name": "string.quoted.single.eira",
+      "begin": "'",
+      "end": "'"
+    },
+    "double-quoted": {
+      "name": "string.quoted.double.eira",
+      "begin": "\"",
+      "end": "\""
+    },
+    "operators": {
+      "patterns": [
+        {
+          "name": "keyword.operator.arithmetic.eira",
+          "match": "[+*/%-]"
+        },
+        {
+          "name": "keyword.operator.comparison.eira",
+          "match": "[=!<>]=|[<>]"
+        },
+        {
+          "name": "keyword.operator.assignment.eira",
+          "match": "="
+        },
+        {
+          "name": "keyword.operator.logical.eira",
+          "match": "!"
+        },
+        {
+          "name": "keyword.operator.iterator.eira",
+          "match": "~~"
+        },
+        {
+          "name": "keyword.operator.constructor.eira",
+          "match": "~"
+        },
+        {
+          "name": "keyword.operator.range.eira",
+          "match": "\\.\\."
+        },
+        {
+          "name": "punctuation.accessor.optional.eira",
+          "match": "\\?\\."
+        },
+        {
+          "name": "keyword.operator.optional.eira",
+          "match": "\\?"
+        }
+      ]
+    },
+    "punctuation": {
+      "patterns": [
+        {
+          "name": "punctuation.separator.return-type.eira",
+          "match": "::"
+        },
+        {
+          "name": "punctuation.separator.colon.eira",
+          "match": ":"
+        },
+        {
+          "name": "punctuation.accessor.eira",
+          "match": "\\."
+        },
+        {
+          "name": "punctuation.separator.comma.eira",
+          "match": ","
+        },
+        {
+          "name": "punctuation.terminator.statement.eira",
+          "match": ";"
+        },
+        {
+          "name": "punctuation.section.parens.begin.eira",
+          "match": "\\("
+        },
+        {
+          "name": "punctuation.section.parens.end.eira",
+          "match": "\\)"
+        },
+        {
+          "name": "punctuation.section.brackets.begin.eira",
+          "match": "\\["
+        },
+        {
+          "name": "punctuation.section.brackets.end.eira",
+          "match": "\\]"
+        },
+        {
+          "name": "punctuation.section.block.begin.eira",
+          "match": "\\{"
+        },
+        {
+          "name": "punctuation.section.block.end.eira",
+          "match": "\\}"
+        }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "name": "keyword.control.eira",
+          "match": "\\b(fate|divert|while|flow|sever|release|vanish)\\b"
+        },
+        {
+          "name": "storage.type.variable.eira",
+          "match": "\\b(mark|bind)\\b"
+        },
+        {
+          "name": "storage.type.eira",
+          "match": "\\b(spell|sign|tome|attune)\\b"
+        },
+        {
+          "name": "storage.modifier.eira",
+          "match": "\\b(long|ethereal|secret|forge|seal)\\b"
+        },
+        {
+          "name": "keyword.operator.word.eira",
+          "match": "\\b(cast|with|bide)\\b"
+        },
+        {
+          "name": "keyword.control.import.eira",
+          "match": "\\btether\\b"
+        },
+        {
+          "name": "support.function.builtin.eira",
+          "match": "\\bchant\\b"
+        },
+        {
+          "name": "variable.language.eira",
+          "match": "\\bego\\b"
+        },
+        {
+          "name": "keyword.other.eira",
+          "match": "\\b(origin|refers|manifests)\\b"
+        }
+      ]
+    }
+  }
+}

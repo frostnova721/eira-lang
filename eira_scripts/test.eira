@@ -1,14 +1,7 @@
-tether "test2.eira" bind a;
+// meow meow!
+mark figurine_price: Num = 100; ''; "";
+chant figurine_price / 10;
 
-sign Freaky {
-
+spell hello():: Num {
+    release 10;
 }
-
-attune Freaky {
-    spell nihao() {
-        chant "nihao!";
-    }
-}
-
-bind f = ~Freaky with {};
-f.nihao();

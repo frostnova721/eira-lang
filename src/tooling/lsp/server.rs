@@ -159,7 +159,6 @@ impl LspServer {
             "textDocument/publishDiagnostics",
             json!({
                 "uri": uri,
-                "version": 0,
                 "diagnostics": [],
             }),
         ))
