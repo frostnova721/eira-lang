@@ -5,6 +5,7 @@ use std::path::PathBuf;
 pub enum Severity {
     Error,
     Warning,
+    Info,
 }
 
 #[derive(Debug)]
