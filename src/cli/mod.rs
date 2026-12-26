@@ -8,6 +8,7 @@ use std::{
 
 use crate::{
     EiraVM, compiler::compiler::Compiler, project::config::Project, runtime::vm::InterpretResult,
+    tooling::lsp::server::LspServer,
 };
 
 pub fn execute(args: Args) -> Result<(), String> {
@@ -15,7 +16,7 @@ pub fn execute(args: Args) -> Result<(), String> {
         Mode::Run | Mode::Check | Mode::Compile => process(args),
         Mode::Format => todo!("formatting will be added later!"), // not yet!
         Mode::Interactive => todo!("Will be added later!"),       // not yet!
-        Mode::Lsp => todo!("Will be added later!"),               // not yet!
+        Mode::Lsp => LspServer::new().start().map_err(|err| err.to_string()),
         Mode::Help => help(),
         Mode::Version => version(),
     }
@@ -47,18 +48,17 @@ fn process(args: Args) -> Result<(), String> {
 
     let mut compiler = Compiler::new(target_file_path, args.compiler_options, project);
 
-    let compiled_code = compiler.compile_to_bytecode();
-
-    if compiled_code.is_err() {
-        let msg = format!(
-            "Oh no! Eira was cursed during the compilation of the scroll!\n{}",
-            compiled_code.err().unwrap().msg
-        );
-        return Err(msg);
+    let result = match args.mode {
+        Mode::Check => compiler.analyze(None).map(|_| None),
+        _ => compiler.compile_to_bytecode().map(Some),
+    };
+    
+    if !compiler.options.no_warnings && compiler.augury.has_omens() {
+        eprintln!("{}", compiler.augury.list_omens().join("\n"));
     }
 
-    if matches!(args.mode, Mode::Run) {
-        if let InterpretResult::RuntimeError(err) = EiraVM::init(compiled_code.unwrap()).start() {
+    if let (Mode::Run, Some(code)) = (args.mode, result.map_err(|err| err.msg)?) {
+        if let InterpretResult::RuntimeError(err) = EiraVM::init(code).start() {
             let err_msg = format!("Oh no! The VM broke down.\nError: {}", err);
             return Err(err_msg);
         }
@@ -75,7 +75,7 @@ fn help() -> Result<(), String> {
     println!("  --compile        Compile the code to bytecode without running it.");
     println!("  --fmt            Format the code (not yet implemented).");
     println!(
-        "  --lsp            Start the Language Server Protocol (LSP) server (not yet implemented)."
+        "  --lsp            Start the language server over stdin and stdout."
     );
     println!("  --interactive    Start an interactive REPL session (not yet implemented).");
     println!("  --no-warn        Suppress warnings during compilation.");

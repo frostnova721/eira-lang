@@ -1,6 +1,7 @@
 pub mod code_gen;
 pub mod compiler;
 pub mod diagnostics;
+pub mod analysis;
 
 pub mod parser;
 // pub use parser::{}

@@ -1,5 +1,6 @@
 use crate::compiler::{
     Expr, Stmt,
+    diagnostics::{Augury, CompilationPhase, SourceLocation},
     parser::types::{ParseError, ParseResult, ParseRule, ParsedWeave, Precedence},
     scanner::Token,
     token_type::TokenType,
@@ -22,19 +23,12 @@ pub struct Parser {
     pub(super) previous: Token,
     pub(super) current: Token,
 
-    // error and unwinding
-    pub(super) panic: bool,
-    pub(super) error: bool,
+    first_error: Option<(Token, String)>,
 }
 
 impl Parser {
     pub fn new(tokens: Vec<Token>, current_file: String) -> Self {
-        let temp_token = Token {
-            lexeme: "tempo tokan!".to_string(),
-            line: 0,
-            token_type: TokenType::Error, // temp
-            column: 0,
-        };
+        let temp_token = Token::dummy();
 
         let mut parser = Parser {
             tokens: tokens,
@@ -42,8 +36,7 @@ impl Parser {
             current_pos: 0,
             previous: temp_token.clone(),
             current: temp_token,
-            panic: false,
-            error: false,
+            first_error: None,
         };
 
         // parser.advance();
@@ -52,7 +45,20 @@ impl Parser {
         parser
     }
 
-    pub fn parse(mut self) -> ParseResult<Vec<crate::compiler::ast::decl::Decl>> {
+    pub fn parse(self) -> ParseResult<Vec<crate::compiler::ast::decl::Decl>> {
+        self.parse_with_diagnostics(&mut Augury::new())
+    }
+
+    pub fn parse_with_diagnostics(
+        mut self,
+        augury: &mut Augury,
+    ) -> ParseResult<Vec<crate::compiler::ast::decl::Decl>> {
+        if let Some(token) = self.tokens.iter().find(|token| token.token_type == TokenType::Error) {
+            let location = SourceLocation::from_token(&self.current_file, token);
+            augury.forsee_curse(location, token.lexeme.clone(), CompilationPhase::Scan);
+            return Err(ParseError(token.lexeme.clone()));
+        }
+
         let mut stmts: Vec<crate::compiler::ast::decl::Decl> = vec![];
         while !self.reached_end() {
             if let Some(stmt) = self.declaration() {
@@ -60,8 +66,10 @@ impl Parser {
             }
         }
 
-        if self.error {
-            return Err(ParseError("Parsing failed due to errors.".to_owned()));
+        if let Some((token, message)) = self.first_error {
+            let location = SourceLocation::from_token(&self.current_file, &token);
+            augury.forsee_curse(location, message.clone(), CompilationPhase::Parse);
+            return Err(ParseError(message));
         }
         Ok(stmts)
     }
@@ -71,19 +79,9 @@ impl Parser {
         if self.previous.token_type == TokenType::Eof {
             return;
         }
-        loop {
-            self.current_pos += 1;
-            if self.current_pos >= self.tokens.len() {
-                return;
-            }
-            self.current = self.tokens[self.current_pos].clone();
-            // println!("pre: {:?}\ncur: {:?}", self.previous, self.current);
-            if self.current.token_type != TokenType::Error {
-                break;
-            }
-
-            // error token reporting!
-            self.throw_error_at_current(&self.current.lexeme.clone());
+        self.current_pos += 1;
+        if let Some(token) = self.tokens.get(self.current_pos) {
+            self.current = token.clone();
         }
     }
 
@@ -120,16 +118,7 @@ impl Parser {
     }
 
     pub(super) fn error_at(&mut self, msg: &str, pos: Token) {
-        if self.panic {
-            // return;
-        } else {
-            self.panic = true;
-        }
-        eprintln!(
-            "Woah! Caught an incorrect magic at: {}:{}:{}\nError: {}\n",
-            self.current_file, pos.line, pos.column, msg
-        );
-        self.error = true;
+        self.first_error.get_or_insert_with(|| (pos, msg.to_owned()));
     }
 
     pub(super) fn throw_error_at_current(&mut self, msg: &str) {
@@ -184,8 +173,6 @@ impl Parser {
     }
 
     pub(super) fn sync(&mut self) {
-        self.panic = false;
-
         while !self.reached_end() {
             if self.previous.token_type == TokenType::SemiColon {
                 return;

@@ -4,6 +4,7 @@ use crate::{
     CodeGen, Parser, Value,
     assembler::Assembler,
     compiler::{
+        analysis::AnalysisResult,
         diagnostics::{Augury, CompilationPhase, SourceLocation},
         qualified_name::QualifiedName,
         scanner::{Scanner, Token},
@@ -77,7 +78,23 @@ impl Compiler {
     }
 
     fn compile(&mut self, string_source: Option<&str>) -> Result<CompiledCode> {
-        let tokens = if let Some(source) = string_source {
+        let analysis_result = self.analyze(string_source)?;
+        let mut compiled_code = self.gen_instructions(analysis_result.woven_ast)?;
+        compiled_code.host_signs =
+            sign_layouts(&compiled_code.host_imports, &analysis_result.signs);
+        crate::runtime::host_value::add_cast_layouts(
+            &compiled_code.constants,
+            &analysis_result.signs,
+            &mut compiled_code.host_signs,
+        );
+
+        Ok(compiled_code)
+    }
+
+    pub fn analyze(&mut self, source: Option<&str>) -> Result<AnalysisResult> {
+        // for lsp, we need to clear the previously recorded issues!
+        self.augury.clear_all();
+        let tokens = if let Some(source) = source {
             self.scan_from_string(source)
         } else {
             self.scan()
@@ -104,25 +121,13 @@ impl Compiler {
             print_woven_ast(&woven_ast, self.options.print_woven_ast.unwrap());
         }
 
-        if !self.options.no_warnings && self.augury.has_omens() {
-            eprintln!("{}", self.augury.list_omens().join("\n"));
-        }
-
         if self.augury.is_cursed() {
             return Err(CompileError {
                 msg: self.augury.list_curses().join("\n"),
             });
         }
 
-        let mut compiled_code = self.gen_instructions(woven_ast)?;
-        compiled_code.host_signs = sign_layouts(&compiled_code.host_imports, &signs);
-        crate::runtime::host_value::add_cast_layouts(
-            &compiled_code.constants,
-            &signs,
-            &mut compiled_code.host_signs,
-        );
-
-        Ok(compiled_code)
+        Ok(AnalysisResult { woven_ast, signs })
     }
 
     pub fn compile_to_bytecode_from_string(&mut self, source: &str) -> Result<CompiledCode> {
@@ -165,17 +170,12 @@ impl Compiler {
         Ok(Scanner::init(&content.ok().unwrap()).tokenize())
     }
 
-    fn parse(&self, tokens: Vec<Token>) -> Result<Vec<crate::compiler::ast::decl::Decl>> {
-        let ast = Parser::new(tokens, self.source_path.clone()).parse();
-        match ast {
-            Err(parse_error) => {
-                // println!("Parse Error: {:?}", parse_error.0);
-                return Err(CompileError {
-                    msg: format!("Parse Error: {}", parse_error.0),
-                });
-            }
-            Ok(ast) => Ok(ast),
-        }
+    fn parse(&mut self, tokens: Vec<Token>) -> Result<Vec<crate::compiler::ast::decl::Decl>> {
+        Parser::new(tokens, self.source_path.clone())
+            .parse_with_diagnostics(&mut self.augury)
+            .map_err(|_| CompileError {
+                msg: self.augury.list_curses().join("\n"),
+            })
     }
 
     fn analyze_weaves(
@@ -192,6 +192,11 @@ impl Compiler {
         let mut weave_analyzer = WeaveAnalyzer::new(&mut context, &mut self.augury);
         match weave_analyzer.analyze(ast) {
             Err(no_no) => {
+                self.augury.forsee_curse(
+                    SourceLocation::from_token(&self.source_path, &no_no.token),
+                    no_no.msg.clone(),
+                    CompilationPhase::Weave,
+                );
                 let errstr = format!(
                     "Weave Error: {}\nat '{}' in {}:{}:{}",
                     no_no.msg,
@@ -227,6 +232,7 @@ impl Compiler {
                     file: PathBuf::from(&self.source_path),
                     line: 0,
                     column: 0,
+                    span: None,
                 });
                 self.augury
                     .forsee_curse(location, gen_error.msg, CompilationPhase::CodeGen);

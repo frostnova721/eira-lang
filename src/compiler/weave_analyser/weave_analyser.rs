@@ -1,4 +1,3 @@
-use std::{path::PathBuf};
 
 use crate::{
     Value::{self},
@@ -106,11 +105,7 @@ impl<'a> WeaveAnalyzer<'a> {
     }
 
     pub(super) fn error(&mut self, msg: &str, token: Token) {
-        let source = SourceLocation {
-            file: PathBuf::from(self.context.source_path.clone()),
-            line: token.line,
-            column: token.column,
-        };
+        let source = SourceLocation::from_token(&self.context.source_path, &token);
         self.augury
             .forsee_curse(source, msg.to_string(), CompilationPhase::Weave);
         // Err(WeaveError::new(msg, token))
@@ -118,11 +113,7 @@ impl<'a> WeaveAnalyzer<'a> {
 
     #[allow(dead_code)]
     pub(super) fn warn(&mut self, msg: &str, token: Token) {
-        let source = SourceLocation {
-            file: PathBuf::from(self.context.source_path.clone()),
-            line: token.line,
-            column: token.column,
-        };
+        let source = SourceLocation::from_token(&self.context.source_path, &token);
         self.augury
             .forsee_omen(source, msg.to_string(), CompilationPhase::Weave);
     }

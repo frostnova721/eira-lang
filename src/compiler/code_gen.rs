@@ -107,6 +107,7 @@ impl CodeGen {
             file: PathBuf::from(file.as_ref()),
             line: *line,
             column: *column,
+            span: None,
         });
         Err(GenError {
             msg: msg.to_owned(),

@@ -60,10 +60,8 @@ impl Parser {
         if self.previous.token_type == TokenType::InterpolateStart {
             let inner_expr = self.expression()?;
             let plus = Token {
-                column: self.previous.column,
-                line: self.previous.line,
                 token_type: TokenType::Plus,
-                lexeme: self.previous.lexeme.clone(),
+                ..self.previous.clone()
             };
 
             self.consume(
@@ -82,10 +80,8 @@ impl Parser {
             while self.match_token(TokenType::InterpolateStart) {
                 let inner_expr = self.expression()?;
                 let plus = Token {
-                    column: self.previous.column,
-                    line: self.previous.line,
                     token_type: TokenType::Plus,
-                    lexeme: self.previous.lexeme.clone(),
+                    ..self.previous.clone()
                 };
 
                 self.consume(
@@ -110,10 +106,8 @@ impl Parser {
                     left: Box::new(expr),
                     right: Box::new(next_str),
                     operator: Token {
-                        column: self.previous.column,
-                        line: self.previous.line,
                         token_type: TokenType::Plus,
-                        lexeme: self.previous.lexeme.clone(),
+                        ..self.previous.clone()
                     },
                 };
             } else {

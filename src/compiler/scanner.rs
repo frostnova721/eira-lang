@@ -8,6 +8,7 @@ pub struct Token {
     pub lexeme: String,
     pub line: usize,
     pub column: usize,
+    pub span: std::ops::Range<usize>,
 }
 
 impl Token {
@@ -17,6 +18,7 @@ impl Token {
             lexeme: "".to_string(),
             line: 0,
             column: 0,
+            span: 0..0,
         }
     }
 
@@ -26,6 +28,7 @@ impl Token {
             lexeme: "Cursed".to_string(),
             line: 0,
             column: 0,
+            span: 0..0,
         }
     }
 }
@@ -84,6 +87,7 @@ impl<'a> Scanner<'a> {
             token_type,
             line: self.line,
             column: self.column + 1,
+            span: self.start..self.current,
         }
     }
 
@@ -93,6 +97,7 @@ impl<'a> Scanner<'a> {
             token_type,
             line: self.line,
             column: self.column + 1,
+            span: self.start..self.current,
         }
     }
 
@@ -102,6 +107,7 @@ impl<'a> Scanner<'a> {
             line: self.line,
             token_type: TokenType::Error,
             column: self.column,
+            span: self.start..self.current,
         }
     }
 
@@ -195,11 +201,15 @@ impl<'a> Scanner<'a> {
                     // if the interpolation is starting, push the current string to token buffer
                     if !str_chunk.is_empty() {
                         self.token_buffer.push_back(
-                            self.make_token_with_lexeme(TokenType::String, str_chunk.clone()),
+                            Token {
+                                span: self.start..self.current - 1,
+                                ..self.make_token_with_lexeme(TokenType::String, str_chunk.clone())
+                            },
                         );
                         str_chunk.clear();
                     }
 
+                    self.start = self.current - 1;
                     self.advance();
                     self.token_buffer.push_back(
                         self.make_token_with_lexeme(TokenType::InterpolateStart, "@(".to_owned()),
@@ -216,7 +226,10 @@ impl<'a> Scanner<'a> {
                     if is_alpha(c) {
                         if !str_chunk.is_empty() {
                             self.token_buffer.push_back(
-                                self.make_token_with_lexeme(TokenType::String, str_chunk.clone()),
+                                Token {
+                                    span: self.start..self.current - 1,
+                                    ..self.make_token_with_lexeme(TokenType::String, str_chunk.clone())
+                                },
                             );
                             str_chunk.clear();
                         }
@@ -232,17 +245,15 @@ impl<'a> Scanner<'a> {
 
                         let ident = self.source[ident_start..self.current].to_string();
 
-                        // let ident_type = identifier_type(&ident);
-
-                        self.token_buffer.push_back(
-                            self.make_token_with_lexeme(
-                                TokenType::InterpolateStart,
-                                "@".to_owned(),
-                            ),
-                        );
+                        self.token_buffer.push_back(Token {
+                            span: ident_start - 1..ident_start,
+                            ..self.make_token_with_lexeme(TokenType::InterpolateStart, "@".to_owned())
+                        });
+                        self.start = ident_start;
                         self.token_buffer.push_back(
                             self.make_token_with_lexeme(TokenType::Identifier, ident.clone()),
                         );
+                        self.start = self.current;
                         self.token_buffer.push_back(
                             self.make_token_with_lexeme(TokenType::InterpolateEnd, "".to_owned()),
                         );
@@ -294,7 +305,9 @@ impl<'a> Scanner<'a> {
             ')' => {
                 if paren_depth == 1 {
                     self.mode = ScanMode::InString { quote };
-                    self.make_token_with_lexeme(TokenType::InterpolateEnd, ")".to_owned())
+                    let end = self.make_token_with_lexeme(TokenType::InterpolateEnd, ")".to_owned());
+                    self.start = self.current;
+                    end
                 } else {
                     paren_depth -= 1;
                     self.mode = ScanMode::InInterpolation { quote, paren_depth };

@@ -1,7 +1,15 @@
+use super::scanner::Token;
 use std::path::PathBuf;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Severity {
+    Error,
+    Warning,
+}
 
 #[derive(Debug)]
 pub struct Diagnostic {
+    pub severity: Severity,
     pub message: String,
     pub location: SourceLocation,
     pub phase: CompilationPhase,
@@ -20,6 +28,18 @@ pub struct SourceLocation {
     pub file: PathBuf,
     pub line: usize,
     pub column: usize,
+    pub span: Option<std::ops::Range<usize>>,
+}
+
+impl SourceLocation {
+    pub fn from_token(file: &str, token: &Token) -> Self {
+        Self {
+            file: file.into(),
+            line: token.line,
+            column: token.column,
+            span: (token.line != 0).then(|| token.span.clone()),
+        }
+    }
 }
 
 //. Diagnostic collector that can accumulate errors (curses) and warnings (omens) during compilation phases.
@@ -52,6 +72,7 @@ impl Augury {
         phase: CompilationPhase,
     ) {
         let diagnostic = Diagnostic {
+            severity: Severity::Error,
             message,
             location: source,
             phase,
@@ -66,6 +87,7 @@ impl Augury {
         phase: CompilationPhase,
     ) {
         let diagnostic = Diagnostic {
+            severity: Severity::Warning,
             message,
             location: source,
             phase,
@@ -88,7 +110,7 @@ impl Augury {
             .collect()
     }
 
-     pub fn list_omens(&self) -> Vec<String> {
+    pub fn list_omens(&self) -> Vec<String> {
         self.omens
             .iter()
             .map(|c| {
@@ -101,5 +123,10 @@ impl Augury {
                 )
             })
             .collect()
+    }
+
+    pub fn clear_all(&mut self) {
+        self.omens.clear();
+        self.curses.clear();
     }
 }

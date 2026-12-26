@@ -1,7 +1,37 @@
 mod common;
 
 use common::SourceProject;
-use eira::compiler::diagnostics::CompilationPhase;
+use eira::compiler::diagnostics::{CompilationPhase, Severity};
+
+#[test]
+fn unsaved_analysis_reports_byte_spans_and_clears_stale_diagnostics() {
+    let project = SourceProject::new("chant 1;");
+    let mut compiler = project.compiler();
+    for (source, phase, fragment) in [
+        ("$", CompilationPhase::Scan, "$"),
+        ("chant 42", CompilationPhase::Parse, ""),
+        ("chant \"🌙\";\r\nchant missing;", CompilationPhase::Weave, "missing"),
+        ("chant \"🌙 @missing\";", CompilationPhase::Weave, "missing"),
+    ] {
+        assert!(compiler.analyze(Some(source)).is_err(), "{source}");
+        assert_eq!(compiler.augury.curses.len(), 1);
+        let diagnostic = &compiler.augury.curses[0];
+        assert_eq!(diagnostic.phase, phase);
+        assert_eq!(diagnostic.severity, Severity::Error);
+        assert_eq!(diagnostic.location.file, project.root.join("main.eira"));
+        let start = source.rfind(fragment).unwrap();
+        assert_eq!(diagnostic.location.span, Some(start..start + fragment.len()));
+    }
+
+    let warning = "spell example():: Num { release 1; chant 2; }";
+    compiler.analyze(Some(warning)).unwrap();
+    assert!(!compiler.augury.is_cursed());
+    assert_eq!(compiler.augury.omens[0].severity, Severity::Warning);
+
+    compiler.analyze(Some("chant 42;")).unwrap();
+    assert!(!compiler.augury.is_cursed());
+    assert!(!compiler.augury.has_omens());
+}
 
 #[test]
 fn collects_independent_errors_with_source_locations() {
